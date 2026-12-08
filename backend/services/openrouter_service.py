@@ -3,6 +3,7 @@ import json
 import re
 from typing import List, Dict, Any, Optional
 import httpx
+from backend.brand import BRAND_NAME
 from backend.schemas.analyze import VideoAnalysis
 
 logger = logging.getLogger("cheatclip.openrouter")
@@ -238,7 +239,7 @@ async def analyze_with_openrouter(
     headers = {
         "Authorization": f"Bearer {api_key.strip()}",
         "HTTP-Referer": "https://cheatclip.pro",
-        "X-Title": "Cheat Clip Pro",
+        "X-Title": BRAND_NAME,
         "Content-Type": "application/json"
     }
 

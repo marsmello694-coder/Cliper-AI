@@ -22,23 +22,35 @@ class TestHardwareAndRenderProgress(unittest.TestCase):
         self.assertIn("cpu", support)
         self.assertIn("recommended", support)
         self.assertIn("gpu_name", support)
-        # On this machine, host has NVIDIA RTX 3060 Ti
-        self.assertTrue(support["nvenc"])
-        self.assertEqual(support["recommended"], "nvenc")
-        self.assertIn("3060", support["gpu_name"])
+        self.assertTrue(support["cpu"])
+        # NVENC is only recommended when this host actually has it.
+        # The previous assertion required a specific RTX 3060 and failed everywhere else.
+        if support["nvenc"]:
+            self.assertEqual(support["recommended"], "nvenc")
+            self.assertTrue(support.get("gpu_name"))
+        else:
+            self.assertNotEqual(support["recommended"], "nvenc")
 
     def test_resolve_encoder_auto(self):
         codec, args = resolve_encoder("auto")
-        self.assertEqual(codec, "h264_nvenc")
-        self.assertIn("h264_nvenc", args)
+        support = detect_hardware_support()
+        expected = "h264_nvenc" if support.get("nvenc") else "libx264"
+        self.assertEqual(codec, expected)
+        self.assertIn(codec, args)
 
     def test_resolve_encoder_never_defaults_to_cpu_when_gpu_available(self):
-        # Auto, None, client_gpu must all route to NVENC, never falling back to server CPU
-        for sel in ["auto", None, "client_gpu", "browser_wasm", "nvenc"]:
+        support = detect_hardware_support()
+        expected = "h264_nvenc" if support.get("nvenc") else "libx264"
+        for sel in ["auto", None, "client_gpu", "browser_wasm"]:
             codec, args = resolve_encoder(sel)
-            self.assertEqual(codec, "h264_nvenc", f"Expected NVENC for selection '{sel}', got '{codec}'")
+            self.assertEqual(codec, expected, f"Expected {expected} for selection '{sel}', got '{codec}'")
 
-        # Only explicit 'cpu' should use libx264
+        # An explicit nvenc choice still names that codec. usable_encoder swaps it
+        # for libx264 later if the device is missing.
+        nvenc_codec, nvenc_args = resolve_encoder("nvenc")
+        self.assertEqual(nvenc_codec, "h264_nvenc")
+        self.assertIn("h264_nvenc", nvenc_args)
+
         cpu_codec, cpu_args = resolve_encoder("cpu")
         self.assertEqual(cpu_codec, "libx264")
 

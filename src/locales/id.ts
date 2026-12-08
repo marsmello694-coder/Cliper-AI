@@ -1,4 +1,5 @@
 import type { Translations } from './en';
+import { BRAND_NAME } from '../brand';
 
 export const id: Translations = {
   header: {
@@ -84,7 +85,7 @@ export const id: Translations = {
     aiModelLabel: "Pilihan Model AI",
     fetchingModels: "Mengambil daftar model...",
     resilienceTip: "Ketahanan Kuota Gratis:",
-    resilienceDesc: "Jika model mencapai batas kuota atau error, Cheat Clip Pro secara dinamis mencoba seluruh model Flash baru maupun lama (3.x, 2.5, 2.0, 1.5) dari API key Anda hingga klip berhasil ditemukan!",
+    resilienceDesc: `Jika model mencapai batas kuota atau error, ${BRAND_NAME} secara dinamis mencoba seluruh model Flash baru maupun lama (3.x, 2.5, 2.0, 1.5) dari API key Anda hingga klip berhasil ditemukan!`,
 
     revealKey: "[ TAMPILKAN ]",
     maskKey: "[ SEMBUNYIKAN ]",
@@ -398,7 +399,7 @@ export const id: Translations = {
       muxingContainer: "Muxing container MP4 (Audio + Video)...",
       exportComplete: "Render selesai & tersimpan!",
     },
-    heading: "Cheat Clip Auto Clipper",
+    heading: `${BRAND_NAME} Auto Clipper`,
     subtext: "Tata letak video real-time, tipografi subtitle dinamis, dan ekspor 1080x1920 batch berakselerasi GPU",
     previewClip: "[+] Pratinjau Klip:",
     resetToDefaults: "Reset ke Default",
@@ -788,7 +789,7 @@ export const id: Translations = {
     clipTitleLabel: "Judul Klip / Nama File:",
   },
   updateModal: {
-    title: "Pembaruan Cheat Clip PRO",
+    title: `Pembaruan ${BRAND_NAME}`,
     subtitle: "Periksa fitur baru, perbaikan bug, dan perbarui dengan restart otomatis",
     currentVersion: "Versi Saat Ini",
     branch: "Cabang (Branch)",
@@ -798,19 +799,23 @@ export const id: Translations = {
     checkUpdateBtn: "Periksa Pembaruan",
     checkingAgain: "Memeriksa ulang...",
     upToDateTitle: "Aplikasi sudah versi terbaru!",
-    upToDateDesc: "Cheat Clip PRO sudah mutakhir dengan repositori GitHub.",
+    upToDateDesc: `${BRAND_NAME} sudah mutakhir dengan repositori GitHub.`,
     updateAvailableTitle: "Pembaruan baru tersedia!",
     updateAvailableDesc: (count: number) => `${count} pembaruan baru tersedia dari GitHub.`,
     newCommits: "Yang Baru di Pembaruan Ini:",
     updateRestartBtn: "Perbarui & Mulai Ulang Aplikasi",
-    updatingApp: "Memperbarui Cheat Clip PRO...",
+    updatingApp: `Memperbarui ${BRAND_NAME}...`,
     restartBtn: "Mulai Ulang Aplikasi",
-    restartingTitle: "Memulai Ulang Cheat Clip PRO...",
+    restartingTitle: `Memulai Ulang ${BRAND_NAME}...`,
     restartingDesc: "Mohon tunggu sementara server dimulai ulang. Halaman ini akan otomatis terhubung kembali saat aplikasi online.",
     reconnecting: "Menghubungkan kembali ke server...",
     reconnected: "Terhubung! Memuat ulang aplikasi...",
     updateSuccessNotice: "Berhasil diperbarui! Menjalankan ulang server...",
     errorTitle: "Gagal Memperbarui",
     closeBtn: "Tutup",
-  }
+  },
+  status: {
+    backendStarting: `Menyalakan backend ${BRAND_NAME}...`,
+    backendOffline: `[CONN] Backend ${BRAND_NAME} tidak terdeteksi.\nJalankan start.sh, start.bat, atau npm run dev, lalu buka URL yang tercetak di terminal.\nJika paket Python belum terpasang: pip install -r requirements.txt`,
+  },
 };

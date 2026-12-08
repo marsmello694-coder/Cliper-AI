@@ -1,184 +1,139 @@
-# 🎬 Cheat Clip PRO
+# Cliper AI
 
-> **AI Powered Auto Clipper — Turn long YouTube, Google Drive, and uploaded videos into viral TikToks, Shorts, and Reels with animated subtitles, face centering, and music in minutes.**
+Pemotong video otomatis berbasis AI. Tempel tautan YouTube (atau Google Drive / unggahan), pilih momennya, atur crop, subtitle, judul, dan watermark di Clip Studio, lalu unduh hasilnya.
 
----
+**Cliper AI** berbasis [Cheat Clip Pro](https://github.com/galihjuansaputra/cheat-clip-pro) oleh **Galih Prastya Juansaputra (Johansa)**. Lisensi MIT asli tetap berlaku — lihat berkas `LICENSE`.
 
-## ⚡ Quick Start & Setup
-
-Follow these steps to set up and run Cheat Clip PRO locally on **Windows**, **macOS**, or **Linux**.
-
-### Step 1: Prerequisites
-
-Make sure you have the following installed:
-
-1. **[Git](https://git-scm.com/)**
-   * **Windows:** `winget install Git.Git` or download from [git-scm.com](https://git-scm.com/)
-   * **macOS:** `brew install git`
-   * **Linux:** `sudo apt install git`
-2. **[Node.js](https://nodejs.org/)** (v18 or newer)
-   * Download from [nodejs.org](https://nodejs.org/) or install via your package manager.
-3. **[Python](https://www.python.org/)** (v3.10 – v3.12 recommended; **Python < 3.13 required**)
-   * ⚠️ **Important:** Dependencies like **PyTorch**, **OpenCV**, and **Whisper** do **not** support Python 3.13, 3.14, or 3.15+ yet. You must use **Python 3.10, 3.11 (recommended), or 3.12**.
-   * **Windows:** Download Python 3.11 from [python.org](https://www.python.org/downloads/release/python-3119/) (ensure you check *"Add Python to PATH"* during setup).
-   * **macOS:** `brew install python@3.11`
-   * **Linux:** `sudo apt install python3.11 python3.11-venv python3-pip`
-4. **FFmpeg & yt-dlp** (Required to download, slice, and render clips)
-   * **Windows (PowerShell):**
-     ```powershell
-     winget install Gyan.FFmpeg
-     winget install yt-dlp.yt-dlp
-     ```
-     *(Close and reopen your terminal after installing so Windows recognizes them)*
-   * **macOS (Terminal):**
-     ```bash
-     brew install ffmpeg-full yt-dlp
-     ```
-      `ffmpeg-full` is required for the libass subtitle filter used by rendered captions.
-   * **Linux:**
-     ```bash
-     sudo apt update && sudo apt install ffmpeg
-     pip install yt-dlp
-     ```
+Nama aplikasi ada di satu tempat: [`brand.json`](brand.json). Ubah `name` di situ, lalu jalankan ulang aplikasinya.
 
 ---
 
-### Step 2: Clone the Repository
+## Cara menjalankan (paling mudah)
 
-Open your terminal and clone the repository:
+Yang perlu terpasang:
+
+| Alat | Versi |
+| --- | --- |
+| [Node.js](https://nodejs.org/) | 18 atau lebih baru |
+| [Python](https://www.python.org/downloads/release/python-3119/) | **3.10, 3.11, atau 3.12** (bukan 3.13+) |
+| [FFmpeg](https://ffmpeg.org/) | wajib, sebaiknya dengan filter `subtitles` (libass) |
+
+Lalu:
+
+**Windows** — klik dua kali `start.bat`
+
+**macOS / Linux**:
 
 ```bash
-git clone https://github.com/galihjuansaputra/cheat-clip-pro.git
-cd cheat-clip-pro
+chmod +x start.sh
+./start.sh
 ```
+
+Skrip itu akan:
+
+1. Menolak Node yang terlalu lama, Python 3.13+, atau FFmpeg yang tidak ada, dengan pesan yang jelas.
+2. Membuat virtualenv `venv/` dan memasang `requirements.txt` (sekali; berikutnya dilewati).
+3. Menjalankan `npm install` jika `node_modules` belum ada.
+4. Menyalakan UI dan API. Jika port **27888** atau **27889** sudah dipakai, port kosong berikutnya dipilih dan **kedua server memakai port yang sama**. Tidak ada proses lain yang dimatikan. Buka URL yang tercetak di terminal.
+
+- UI: `http://127.0.0.1:27888` (atau port pengganti yang tercetak)
+- API: `http://127.0.0.1:27889`
+- Dokumentasi API: `http://127.0.0.1:27889/docs`
+
+### Pasang FFmpeg
+
+- **Windows:** `winget install Gyan.FFmpeg` lalu buka ulang terminal.
+- **macOS:** `brew install ffmpeg-full` (dibutuhkan agar subtitle libass ada).
+- **Linux:** `sudo apt update && sudo apt install ffmpeg`
+
+### Kunci Gemini
+
+1. Buka [Google AI Studio](https://aistudio.google.com/) → **Get API key**.
+2. Tempel kuncinya di kolom API di aplikasi.
+3. Ketik `mock` di kolom kunci jika hanya ingin mencoba dengan data contoh.
+
+### Memakai aplikasi
+
+1. Tempel tautan YouTube.
+2. Pilih durasi, lalu **Analisis**.
+3. Di Clip Studio atur rasio, crop / face tracking, subtitle, judul, dan watermark. Pratinjau itulah yang di-render.
+4. **Batch Render**, lalu unduh MP4 atau ZIP.
 
 ---
 
-### Step 3: Install Dependencies
+## Docker
 
-#### 1. Frontend Dependencies
+UI dan API berjalan dalam satu kontainer, di port **8000**:
+
+```bash
+docker compose up --build
+```
+
+Buka `http://127.0.0.1:8000`. Pemeriksaan kesehatan memakai `GET /api/health`.
+
+Variabel opsional (boleh dikosongkan): `GEMINI_API_KEY`, `GROQ_API_KEY`, `OPENAI_API_KEY`, `SUPADATA_API_KEYS`, `WEBSHARE_PROXY`.
+
+---
+
+## Masalah yang sering muncul
+
+**Banner "backend tidak terdeteksi"**  
+Backend Python masih menyala (impor pertama bisa puluhan detik) atau port-nya tidak sama dengan proxy UI. Jalankan lewat `start.bat` / `start.sh` / `npm run dev`, lalu buka URL yang tercetak — jangan menebak portnya. `PORT` di environment **tidak** lagi dipakai sebagai port API, karena itu yang membuat UI menembak proses yang salah.
+
+**Port 27888 / 27889 sudah terpakai**  
+Peluncur memilih port kosong dan menyetel UI serta API bersamaan. Vite tidak lagi pindah diam-diam ke port berikutnya (yang dulu bisa menabrak API).
+
+**Hasil render hitam**  
+Crop 9:16 dulu meminta jendela yang lebih lebar daripada video vertikal, jadi FFmpeg gagal atau pemutar menampilkan bingkai 16:9 di kanvas vertikal (pita tipis di antara bidang hitam). File sekarang ditandai piksel persegi (`setsar=1`), crop dijepit agar muat, dan encoder yang menulis bingkai hitam dicoba ulang dengan libx264.
+
+**Hasil tidak sama dengan pratinjau**  
+Judul tidak lagi dibesar-besarkan 1,30×. Posisi subtitle mengikuti persen yang ada di Clip Studio, termasuk rasio letterbox. Crop yang terlihat di pratinjau (termasuk face tracking) dikirim apa adanya ke renderer.
+
+**`No such filter: subtitles`**  
+Pasang FFmpeg dengan libass (`brew install ffmpeg-full` di Mac), lalu jalankan ulang backend.
+
+**`Sign in to confirm you're not a bot`**  
+Buka Cookies di header, ekspor `cookies.txt` dari browser, lalu tempel.
+
+---
+
+## English
+
+Cliper AI turns a YouTube, Google Drive, or uploaded video into short clips with subtitles, face-aware crop, titles, and a watermark.
+
+It is based on [Cheat Clip Pro](https://github.com/galihjuansaputra/cheat-clip-pro) by **Galih Prastya Juansaputra (Johansa)**. The original MIT license and copyright notice stay in `LICENSE`.
+
+Change the product name in [`brand.json`](brand.json) only.
+
+### Run
+
+Install Node.js 18+, Python 3.10–3.12, and FFmpeg. Then double-click `start.bat` on Windows, or run `./start.sh` on macOS/Linux. The script creates `venv/`, installs dependencies, and starts both servers. If 27888 or 27889 is taken it picks a free port and keeps the UI proxy on that same API port. Open the URL it prints.
+
 ```bash
 npm install
-```
-
-#### 2. Backend Dependencies
-We recommend setting up a Python virtual environment:
-
-* **Windows:**
-  ```powershell
-  python -m venv venv
-  venv\Scripts\activate
-  pip install -r backend/requirements.txt
-  ```
-
-* **macOS / Linux:**
-  ```bash
-  python3 -m venv venv
-  source venv/bin/activate
-  pip install -r backend/requirements.txt
-  ```
-
----
-
-### Step 4: Run the App
-
-Launch both the frontend and backend servers concurrently:
-
-```bash
+python3.11 -m venv venv && source venv/bin/activate
+pip install -r requirements.txt
 npm run dev
 ```
 
-* **Web App:** [`http://localhost:27888`](http://localhost:27888)
-* **Backend API:** [`http://localhost:27889`](http://localhost:27889)
-* **API Documentation:** [`http://localhost:27889/docs`](http://localhost:27889/docs)
-
----
-
-## 🔄 Updating to the Latest Version
-
-To update Cheat Clip PRO to the latest release:
+Docker serves the built UI and the API together:
 
 ```bash
-git pull
-npm install
-pip install -r backend/requirements.txt
+docker compose up --build
 ```
-*(Make sure your virtual environment is activated if you created one)*
+
+Open `http://127.0.0.1:8000`.
+
+Paste a Gemini key from [Google AI Studio](https://aistudio.google.com/), or type `mock` to try sample data. Analyze a link, adjust the clip in Clip Studio, then batch-render.
+
+### What was going wrong
+
+- The UI called the API through a proxy that followed the `PORT` environment variable and, when 27888 was busy, Vite moved to the next port by itself. The page and the API stopped talking, so the app said the backend was down. Ports are chosen together now, and the page waits on `/api/health` while Python is still importing.
+- A 9:16 crop of a vertical source asked FFmpeg for a window wider than the frame. Landscape sources were scaled onto 1080×1920 while keeping a 16:9 display aspect, so players drew a thin picture between black bars. The crop is clamped, pixels are square, still images are looped for the whole clip, and a black hardware encode is retried on libx264.
+- Titles were drawn 30% larger than the preview, letterboxed subtitles were pushed into the lower bar, and the export re-detected the face instead of using the crop on screen. The file now uses the preview's font size, subtitle percent, and crop position.
 
 ---
 
-## 🔑 Free Google Gemini API Key (Takes 1 Minute)
+## License
 
-Cheat Clip PRO uses Google's AI to find the best viral moments for free:
-1. Go to **[Google AI Studio](https://aistudio.google.com/)** and sign in with any Google account.
-2. Click **"Get API key"** (or **"Create API key"**).
-3. Copy your key (starts with `AIzaSy...`).
-4. Paste it into the **Gemini API Key** field in the app.
-
-> 💡 **Tip:** You can also type `mock` in the API Key box to test out the app with sample data without an API key!
-
----
-
-## 🎯 How to Use
-
-1. **Paste a YouTube URL** — Enter any podcast, stream, or video link.
-2. **Choose Duration** — Pick `~15s` (fast hooks), `~30s` (standard shorts), or `~60s` (story clips).
-3. **Click "Analyze Video"** — The AI finds the most exciting moments using YouTube audience retention data.
-4. **Customize in Clip Studio** — Adjust your video style:
-   * **Frame & Crop**: Fullscreen 9:16 vertical, square, or split-screen facecam.
-   * **Face Tracking**: Automatically keeps the speaker in the center of the frame.
-   * **Subtitles**: Choose viral animated karaoke caption styles and fonts.
-   * **Branding & Audio**: Add your watermark logo, background music, and hook sound effects.
-   * **Hardware Acceleration**: Choose your graphics card (NVIDIA, AMD, Intel) or CPU.
-5. **Batch Render & Download** — Click **Batch Render**, then download all your finished videos together in one **.ZIP** file!
-
----
-
-## ❓ Common Problems & Easy Fixes
-
-### 1. "Failed to render video" or `The system cannot find the file specified`
-* **Cause:** `ffmpeg` or `yt-dlp` is missing on your computer.
-* **Fix:**
-  * **Windows (PowerShell):**
-    ```powershell
-    winget install Gyan.FFmpeg
-    winget install yt-dlp.yt-dlp
-    ```
-    *(Then close and reopen your terminal)*
-  * **Mac (Terminal):**
-    ```bash
-    brew install ffmpeg-full yt-dlp
-    ```
-  * Or install directly via Python: `pip install yt-dlp`
-
-### 2. `No such filter: 'subtitles'`
-* **Cause:** FFmpeg was installed without the libass subtitle filter.
-* **Fix (macOS):**
-  ```bash
-  brew install ffmpeg-full
-  ```
-  Restart the backend after installation. The app automatically prefers Homebrew's subtitle-capable `ffmpeg-full` binary.
-
-### 3. "Sign in to confirm you're not a bot"
-* **Cause:** YouTube blocks video downloads if too many requests are sent without logging in.
-* **Fix:** Click the 🍪 **Cookies** button in the top navigation bar, export your YouTube cookies using a free browser extension (like *Get cookies.txt locally*), and paste them into the app.
-
-### 4. Does this work on AMD graphics cards and Mac?
-* **Yes!** Cheat Clip PRO automatically supports:
-  * **NVIDIA** (`h264_nvenc`)
-  * **AMD** (`h264_amf` on Radeon GPUs & Ryzen CPUs)
-  * **Intel** (`h264_qsv` on Arc & UHD Graphics)
-  * **Apple Mac & CPU Software** (`libx264` universal high-speed fallback)
-* You can switch your preferred hardware acceleration encoder anytime in the Render Settings or History card.
-
-### 5. `pip install` fails with build errors on PyTorch or OpenCV
-* **Cause:** You are running an unsupported version of Python (such as Python 3.13, 3.14, or 3.15+). PyTorch and OpenCV wheels are not yet distributed for these versions.
-* **Fix:** Install **Python 3.11** or **3.12**, recreate your virtual environment (`python3.11 -m venv venv`), and run `pip install -r backend/requirements.txt`.
-
----
-
-## 📄 License & Attribution
-
-Distributed under the **MIT License**. Free for personal and commercial use.
-
-Any copies, forks, or substantial portions of this software must retain the original copyright notice and permission notice found in the LICENSE file.
+MIT. Copyright (c) 2026 Galih Prastya Juansaputra (Johansa). See `LICENSE`. Do not remove that notice.

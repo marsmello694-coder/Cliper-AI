@@ -6,6 +6,12 @@ from backend.video_engine import FONTS_DIR, get_ffmpeg_safe_font_path
 from backend.video.face_track import cx_expression
 
 
+def _object_position_x(crop_w_expr: str, percent: float) -> str:
+    """Match CSS object-position: 0% shows the left edge, 100% the right edge."""
+    ratio = max(0.0, min(1.0, float(percent) / 100.0))
+    return f"max(0,min(iw-ow,(iw-({crop_w_expr}))*{ratio:.4f}))"
+
+
 def build_ffmpeg_filtergraph(
     aspect_ratio: str,
     background_style: str,
@@ -215,19 +221,23 @@ def build_ffmpeg_filtergraph(
                 )
 
         else:  # 9:16
+            # Same object-position percent the Clip Studio preview uses.
+            # Width is clamped so an already-vertical source cannot request a
+            # crop wider than the frame (FFmpeg then errors, or players show black).
+            pip_crop_w = "min(iw,ih*9/16)"
             if crop_x_percent is not None:
-                crop_ratio_safe = max(0.0, min(1.0, float(crop_x_percent) / 100.0))
+                main_x = _object_position_x(pip_crop_w, float(crop_x_percent))
             else:
                 safe_cx = float(face_cx)
                 if 0.46 <= safe_cx <= 0.54:
                     safe_cx = 0.50
-                safe_cx = max(0.22, min(0.78, safe_cx))
+                safe_cx = max(0.15, min(0.85, safe_cx))
                 crop_ratio_safe = max(0.0, min(1.0, (safe_cx - 0.158) / 0.684))
+                main_x = _object_position_x(pip_crop_w, crop_ratio_safe * 100.0)
             pip_x, pip_y = 736, 120
-            main_x = f"(iw-ih*9/16)*{crop_ratio_safe:.3f}"
             filters.append(
                 f"[v_pts]split=2[main_raw][pip_raw];"
-                f"[main_raw]crop=ih*9/16:ih:'{main_x}':0,scale=1080:1920:flags=lanczos[main_base];"
+                f"[main_raw]crop='{pip_crop_w}':'min(ih,iw*16/9)':'{main_x}':'max(0,(ih-oh)/2)',scale=1080:1920:flags=lanczos[main_base];"
                 f"{pip_crop}"
                 f"[main_base][pip_box]overlay=x={pip_x}:y={pip_y}[layout_base]"
             )
@@ -249,21 +259,26 @@ def build_ffmpeg_filtergraph(
         current_v = "[layout_base]"
 
     elif aspect_ratio == "9:16":
-        # Full Bleed 9:16 with Face Tracking / Manual horizontal crop offset
+        # Full-bleed 9:16. Clamp the window so portrait sources (crop wider than
+        # the frame) do not fail, and tag square pixels so players don't
+        # letterbox the file using the source 16:9 display aspect (a black frame).
+        crop_w = "min(iw,ih*9/16)"
+        crop_h = "min(ih,iw*16/9)"
         if crop_x_percent is not None:
-            crop_ratio_safe = max(0.0, min(1.0, float(crop_x_percent) / 100.0))
-            crop_x = f"(iw-ih*9/16)*{crop_ratio_safe:.3f}"
+            crop_x = _object_position_x(crop_w, float(crop_x_percent))
         elif dynamic_cx is not None:
-            crop_x = _x_center("ih*9/16", face_cx)
+            crop_x = _x_center(crop_w, face_cx)
         else:
             safe_cx = float(face_cx)
             if 0.46 <= safe_cx <= 0.54:
                 safe_cx = 0.50
-            safe_cx = max(0.22, min(0.78, safe_cx))
+            # Same 0.15–0.85 window as the Clip Studio preview.
+            safe_cx = max(0.15, min(0.85, safe_cx))
             crop_ratio_safe = max(0.0, min(1.0, (safe_cx - 0.158) / 0.684))
-            crop_x = f"(iw-ih*9/16)*{crop_ratio_safe:.3f}"
+            crop_x = _object_position_x(crop_w, crop_ratio_safe * 100.0)
         filters.append(
-            f"[v_pts]crop=ih*9/16:ih:'{crop_x}':0,scale=1080:1920:flags=lanczos[layout_base]"
+            f"[v_pts]crop='{crop_w}':'{crop_h}':'{crop_x}':'max(0,(ih-oh)/2)',"
+            f"scale=1080:1920:flags=lanczos[layout_base]"
         )
         current_v = "[layout_base]"
 
@@ -273,7 +288,12 @@ def build_ffmpeg_filtergraph(
         if 0.46 <= safe_cx <= 0.54:
             safe_cx = 0.50
         safe_cx = max(0.15, min(0.85, safe_cx))
-        x_11 = _x_center("ih", safe_cx) if dynamic_cx else f"max(0,min(iw-ih,iw*{safe_cx:.3f}-ih/2))"
+        if crop_x_percent is not None:
+            x_11 = _object_position_x("min(iw,ih)", float(crop_x_percent))
+        elif dynamic_cx is not None:
+            x_11 = _x_center("min(iw,ih)", safe_cx)
+        else:
+            x_11 = f"max(0,min(iw-min(iw,ih),iw*{safe_cx:.3f}-min(iw,ih)/2))"
         crop_11 = f"crop='min(iw,ih)':'min(iw,ih)':'{x_11}':'(ih-min(iw,ih))/2',scale=1080:1080:flags=lanczos"
         if background_style == "blurred":
             filters.append(
@@ -294,7 +314,12 @@ def build_ffmpeg_filtergraph(
         if 0.46 <= safe_cx <= 0.54:
             safe_cx = 0.50
         safe_cx = max(0.15, min(0.85, safe_cx))
-        x_43 = _x_center("ih*4/3", safe_cx) if dynamic_cx else f"max(0,min(iw-ih*4/3,iw*{safe_cx:.3f}-(ih*4/3)/2))"
+        if crop_x_percent is not None:
+            x_43 = _object_position_x("min(iw,ih*4/3)", float(crop_x_percent))
+        elif dynamic_cx is not None:
+            x_43 = _x_center("ih*4/3", safe_cx)
+        else:
+            x_43 = f"max(0,min(iw-ih*4/3,iw*{safe_cx:.3f}-(ih*4/3)/2))"
         crop_43 = f"crop='min(iw,ih*4/3)':'min(ih,iw*3/4)':'{x_43}':'(ih-min(ih,iw*3/4))/2',scale=1080:810:flags=lanczos"
         if background_style == "blurred":
             filters.append(
@@ -328,7 +353,12 @@ def build_ffmpeg_filtergraph(
         if 0.46 <= safe_cx <= 0.54:
             safe_cx = 0.50
         safe_cx = max(0.15, min(0.85, safe_cx))
-        x_169 = _x_center("(ih*16/9)", safe_cx) if dynamic_cx else f"max(0,min(iw-ih*16/9,iw*{safe_cx:.3f}-(ih*16/9)/2))"
+        if crop_x_percent is not None:
+            x_169 = _object_position_x("min(iw,ih*16/9)", float(crop_x_percent))
+        elif dynamic_cx is not None:
+            x_169 = _x_center("(ih*16/9)", safe_cx)
+        else:
+            x_169 = f"max(0,min(iw-ih*16/9,iw*{safe_cx:.3f}-(ih*16/9)/2))"
         crop_169 = f"crop='min(iw,ih*16/9)':'min(ih,iw*9/16)':'{x_169}':'(ih-min(ih,iw*9/16))/2',scale=1080:608:flags=lanczos"
         if background_style == "blurred":
             filters.append(
@@ -383,6 +413,12 @@ def build_ffmpeg_filtergraph(
         )
         filters.append(title_filter)
         current_v = "[v_with_title]"
+
+    # Square pixels. Without this, scale keeps the source display aspect
+    # (often 16:9) on a 1080x1920 frame and players paint the clip as a thin
+    # strip between black bars.
+    filters.append(f"{current_v}setsar=1[v_sar]")
+    current_v = "[v_sar]"
 
     full_filter_str = ";".join(filters)
     return full_filter_str, current_v

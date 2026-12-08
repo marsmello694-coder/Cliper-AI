@@ -28,3 +28,6 @@ tqdm>=4.65.0
 # Computer Vision & Image / Emoji Overlay Rendering
 opencv-python>=4.8.0
 Pillow>=10.0.0
+
+# Word-level timestamps (optional accelerator used by the subtitle pipeline)
+stable-ts

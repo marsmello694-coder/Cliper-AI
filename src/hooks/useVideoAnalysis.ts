@@ -5,6 +5,38 @@ import { getStoredCookies } from '../utils/cookieUtils';
 import { extractAudioFromVideoClient } from '../utils/audioExtractor';
 
 // Small deterministic hash, used to isolate cache entries per custom endpoint.
+/** Poll /api/health until the API answers or the budget runs out.
+ *  The Python process imports heavy libraries before it can bind, so the
+ *  first click used to fail while the server was still starting. */
+async function waitForBackend(signal: AbortSignal, timeoutMs = 45000): Promise<void> {
+  const started = Date.now();
+  let lastDetail = 'connection refused';
+  while (Date.now() - started < timeoutMs) {
+    if (signal.aborted) {
+      throw new DOMException('Aborted', 'AbortError');
+    }
+    try {
+      const res = await fetch('/api/health', { cache: 'no-store', signal });
+      if (res.ok) return;
+      let detail = `HTTP ${res.status}`;
+      try {
+        const body = await res.json();
+        detail = body.error || body.detail || detail;
+      } catch {
+        // non-JSON error page
+      }
+      lastDetail = detail;
+    } catch (err: any) {
+      if (err?.name === 'AbortError') throw err;
+      lastDetail = err?.message || 'connection refused';
+    }
+    await new Promise((resolve) => setTimeout(resolve, 1000));
+  }
+  throw new Error(
+    `Backend API server is not running (${lastDetail}). Start the app with start.sh, start.bat, or npm run dev.`
+  );
+}
+
 const hashString = (value: string): string => {
   let hash = 0;
   for (let i = 0; i < value.length; i += 1) {
@@ -424,6 +456,7 @@ export function useVideoAnalysis({
 
     try {
       const userCookies = getStoredCookies();
+      await waitForBackend(abortCtrl.signal);
       const response = await fetch('/api/analyze', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
@@ -450,6 +483,17 @@ export function useVideoAnalysis({
           cookies: userCookies || undefined,
         }),
       });
+
+      if (!response.ok) {
+        let detail = `HTTP ${response.status}`;
+        try {
+          const body = await response.json();
+          detail = body.error || body.detail || detail;
+        } catch {
+          // body was not JSON
+        }
+        throw new Error(detail);
+      }
 
       if (!response.body) throw new Error('No response stream from server.');
 
@@ -545,7 +589,10 @@ export function useVideoAnalysis({
 
       if (resultData.video_id) {
         try {
-          const promptSuffix = customPrompt.trim() ? `_prompt_${customPrompt.trim().replace(/[^a-zA-Z0-9]/g, '_')}` : '' + (compileMode ? '_compile' : '');
+          const promptPart = customPrompt.trim()
+            ? `_prompt_${customPrompt.trim().replace(/[^a-zA-Z0-9]/g, '_')}`
+            : '';
+          const promptSuffix = `${promptPart}${compileMode ? '_compile' : ''}`;
           const clipsSuffix = clipCountMode === 'auto' ? '_clips_auto' : `_clips_${targetClipCount}`;
           const langSuffix = subtitlesSource === 'youtube' ? `_lang_${transcriptLanguage}` : '';
           const targetCacheKey = `cheat_clip_cache_${resultData.video_id}_${durationPref}${modelSuffix}${clipsSuffix}${promptSuffix}${rangeSuffix}${manualSuffix}${langSuffix}_v2`;
@@ -605,9 +652,10 @@ export function useVideoAnalysis({
         msg.includes('not running')
       ) {
         setError(
-          '[CONN] Backend API Server is unreachable.\n' +
-          'Please ensure the full app is running in your terminal (`npm run dev` or `start.bat`).\n' +
-          'If Python dependencies were not installed yet, run: `pip install -r requirements.txt`'
+          t?.status?.backendOffline ||
+          '[CONN] Backend tidak terdeteksi.\n' +
+          'Jalankan start.sh / start.bat / npm run dev, lalu buka URL yang tercetak di terminal.\n' +
+          'Jika dependensi Python belum terpasang: pip install -r requirements.txt'
         );
       } else {
         setError(msg || 'An unexpected error occurred during analysis.');

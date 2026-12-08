@@ -2438,10 +2438,9 @@ def render_title_overlay_png(
     # Distinct, calibrated title font sizes based on preset or explicit px
     # Scaled by 1.30x so export perfectly matches the live framing preview (WYSIWYG)
     if title_font_size_px and int(title_font_size_px) > 0:
-        if target_aspect_ratio == "16:9_landscape":
-            title_font_size = max(24, int(round(int(title_font_size_px) * 1.30 * (1080 / 1920))))
-        else:
-            title_font_size = max(24, int(round(int(title_font_size_px) * 1.30)))
+        # title_font_size_px is already in canvas pixels (the preview scales it
+        # by phoneWidth/canvasWidth). Do not multiply again.
+        title_font_size = max(24, int(title_font_size_px))
     elif effective_title_preset == "small":
         title_font_size = 58 if title_line_count >= 3 else 68
     elif effective_title_preset == "big":
@@ -2696,10 +2695,10 @@ def generate_ass_file(
     if font_size_px and int(font_size_px) > 0:
         sub_font_size = int(font_size_px)
     if title_font_size_px and int(title_font_size_px) > 0:
-        if is_landscape:
-            title_font_size = max(24, int(round(int(title_font_size_px) * 1.30 * (1080 / 1920))))
-        else:
-            title_font_size = max(24, int(round(int(title_font_size_px) * 1.30)))
+        # Same canvas-pixel size the Clip Studio preview draws. The old 1.30x
+        # (and an extra 1080/1920 shrink on landscape) made titles larger or
+        # smaller than the preview.
+        title_font_size = max(24, int(title_font_size_px))
 
     # 3. Content boundaries for aspect ratios
     if is_landscape:
@@ -2784,22 +2783,17 @@ def generate_ass_file(
         sub_y = int(round(1920 * (subtitle_center_y_percent / 100.0)))
         sub_y = max(content_top + 40, min(content_bot - 40, sub_y))
     else:
-        # Bottom subtitle
+        # Bottom subtitle. A percent from Clip Studio is CSS `bottom` on the
+        # full 1080x1920 canvas. Do not push letterboxed captions below the
+        # video — that placed them in the black bar instead of the preview.
         if subtitle_y_percent is not None:
             sub_y = int(round(1920 * (1.0 - (float(subtitle_y_percent) / 100.0))))
+        elif streamer_preset == "split_top_cam":
+            default_sub_pct = 18.0 if (target_aspect_ratio in ["9:16", "1:1"]) else (10.0 if target_aspect_ratio == "4:3" else 18.0)
+            sub_y = int(round(1920 * (1.0 - (default_sub_pct / 100.0))))
         else:
-            if streamer_preset == "split_top_cam":
-                default_sub_pct = 18.0 if (target_aspect_ratio in ["9:16", "1:1"]) else (10.0 if target_aspect_ratio == "4:3" else 18.0)
-                sub_y = int(round(1920 * (1.0 - (default_sub_pct / 100.0))))
-            else:
-                default_sub_y = content_bot + est_sub_h + 12
-                sub_y = default_sub_y
-
-        if streamer_preset == "split_top_cam" or target_aspect_ratio == "9:16":
-            sub_y = max(60, min(1880, sub_y))
-        else:
-            min_safe_sub_y = content_bot + est_sub_h + 8
-            sub_y = max(sub_y, min_safe_sub_y)
+            sub_y = content_bot + est_sub_h + 12
+        sub_y = max(40, min(1880, sub_y))
 
     # Preset color schemes (ASS uses &HAABBGGRR in hex)
     if style_preset == "viral_pop":
@@ -2895,7 +2889,8 @@ Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
 
         end_time_str = format_ass_timestamp(t_end_sec)
         title_lines = [l.strip() for l in formatted_title.split("\\N") if l.strip()]
-        base_ass_y = max(10, title_y - int(title_font_size * 0.15))
+        # \an8 anchors the top of the line, matching CSS top: titleY%.
+        base_ass_y = max(10, int(title_y))
         for line_idx, t_line in enumerate(title_lines):
             line_y = base_ass_y + (line_idx * line_step)
             events.append(
@@ -3598,6 +3593,44 @@ def build_ffmpeg_filtergraph(
     )
 
 
+def _sample_mean_luma(path: str, ss: float = 0.2) -> Optional[float]:
+    """Average gray value of one frame. None when the file cannot be decoded."""
+    if not shutil.which("ffmpeg"):
+        return None
+    try:
+        res = subprocess.run(
+            [
+                "ffmpeg", "-hide_banner", "-loglevel", "error",
+                "-ss", f"{max(0.0, float(ss)):.3f}",
+                "-i", str(path),
+                "-frames:v", "1",
+                "-vf", "scale=32:32,format=gray",
+                "-f", "rawvideo", "-",
+            ],
+            capture_output=True,
+            timeout=20,
+        )
+        data = res.stdout or b""
+        if res.returncode != 0 or len(data) < 16:
+            return None
+        return sum(data) / len(data)
+    except Exception:
+        return None
+
+
+def rendered_frame_is_black(source_path: str, output_path: str) -> bool:
+    """True when the export is nearly black but the source picture is not.
+
+    Used to catch encoders that exit 0 while writing empty frames. A genuinely
+    dark source (center luma already near black) is not flagged.
+    """
+    src = _sample_mean_luma(source_path, 0.2)
+    out = _sample_mean_luma(output_path, 0.2)
+    if src is None or out is None:
+        return False
+    return out < 8.0 and src > 40.0
+
+
 def check_has_audio(video_path: str) -> bool:
     """Checks if the video file contains a readable audio stream."""
     try:
@@ -3769,9 +3802,10 @@ def render_clip_to_mp4(
     default_cx = 0.85 if is_streamer else 0.50
     default_cy = 0.78 if is_streamer else 0.35
     face_box = {"found": False, "cx": default_cx, "cy": default_cy, "w": 0.22, "h": 0.25}
-    if crop_x_percent is not None:
-        face_box = {"found": True, "cx": max(0.05, min(0.95, float(crop_x_percent) / 100.0)), "cy": default_cy, "w": 0.22, "h": 0.25}
-    elif enable_face_tracking or is_streamer:
+    # crop_x_percent is the preview's CSS object-position (0 = left, 100 = right)
+    # for the MAIN frame. It must not replace the facecam box, or PIP/split
+    # layouts frame the webcam at the crop slider instead of the detected face.
+    if enable_face_tracking or is_streamer:
         face_box = detect_speaker_face_box(
             video_path,
             facecam_position=facecam_position,
@@ -3825,7 +3859,10 @@ def render_clip_to_mp4(
     if title_overlay_path and os.path.exists(title_overlay_path):
         t_idx = input_idx_counter
         input_idx_counter += 1
-        extra_input_args.extend(["-i", str(title_overlay_path)])
+        # -loop 1 keeps a still PNG alive for the whole clip. Without it, some
+        # FFmpeg builds treat the image as one frame and -shortest ends the
+        # export immediately (a black or empty file).
+        extra_input_args.extend(["-loop", "1", "-i", str(title_overlay_path)])
 
         if title_duration == "5s":
             t_end_sec = min(5.0, dur)
@@ -3849,7 +3886,7 @@ def render_clip_to_mp4(
         if watermark_type == "image" and watermark_image_path and os.path.exists(watermark_image_path):
             wm_idx = input_idx_counter
             input_idx_counter += 1
-            extra_input_args.extend(["-i", str(watermark_image_path)])
+            extra_input_args.extend(["-loop", "1", "-i", str(watermark_image_path)])
 
             # Canvas width is 1920 for landscape or 1080 for vertical. Calculate watermark width based on percentage (0-500%)
             canvas_w = 1920 if aspect_ratio == "16:9_landscape" else 1080
@@ -3870,7 +3907,8 @@ def render_clip_to_mp4(
         elif watermark_text and watermark_text.strip():
             # Render text watermark to a transparent PNG overlay using Pillow
             # This completely avoids FFmpeg Fontconfig bugs on Windows while adding emoji & anti-aliasing support
-            wm_font_size = max(14, min(900, int(180 * (float(watermark_size) / 100.0))))
+            # 56px on the 320px-wide preview == 189px on the 1080-wide canvas.
+            wm_font_size = max(14, min(900, int(round(189 * (float(watermark_size) / 100.0)))))
             wm_png_filename = f"wm_text_{int(time.time() * 1000)}.png"
             wm_png_path = TEMP_DIR / wm_png_filename
             rendered_wm = render_text_watermark_png(
@@ -3884,7 +3922,7 @@ def render_clip_to_mp4(
             if rendered_wm and os.path.exists(rendered_wm):
                 wm_idx = input_idx_counter
                 input_idx_counter += 1
-                extra_input_args.extend(["-i", str(rendered_wm)])
+                extra_input_args.extend(["-loop", "1", "-i", str(rendered_wm)])
 
                 wm_prep = f"[{wm_idx}:v]format=rgba,colorchannelmixer=aa={wm_opacity:.2f}[wm_proc]"
                 filter_chains.append(wm_prep)
@@ -3970,6 +4008,12 @@ def render_clip_to_mp4(
     else:
         out_audio_map = "0:a:0?"
 
+    # Square pixels + 4:2:0 after every overlay. Hardware encoders (NVENC/QSV)
+    # otherwise receive yuva and can write a valid file of black frames, and
+    # players letterbox a 16:9 SAR inside the vertical frame.
+    filter_chains.append(f"{out_video_map}setsar=1,format=yuv420p[v_encode]")
+    out_video_map = "[v_encode]"
+
     final_filter_complex = ";".join(filter_chains)
 
     # Video encoder (resolved from user choice: auto, nvenc, amf, qsv, cpu)
@@ -3995,7 +4039,7 @@ def render_clip_to_mp4(
         "-c:a", "aac", "-b:a", "192k",
         "-pix_fmt", "yuv420p",
         "-movflags", "+faststart",
-        "-shortest",
+        "-t", f"{dur:.3f}",
         str(output_mp4_path)
     ]
 
@@ -4025,7 +4069,16 @@ def render_clip_to_mp4(
         res_code = -1
         err_text = f"Timed out after {render_timeout}s"
 
-    if res_code != 0 or not (os.path.exists(output_mp4_path) and is_valid_mp4(output_mp4_path)):
+    output_ok = res_code == 0 and os.path.exists(output_mp4_path) and is_valid_mp4(output_mp4_path)
+    black_frames = (
+        output_ok
+        and chosen_encoder_name != "libx264"
+        and rendered_frame_is_black(video_path, output_mp4_path)
+    )
+    if not output_ok or black_frames:
+        if black_frames:
+            err_text = (err_text + " " if err_text else "") + "Encoder wrote a black frame from a non-black source."
+            logger.warning("Render looks black while the source does not. Retrying with libx264.")
         err_msg_initial = err_text[:250] if err_text else f"Timed out after {render_timeout}s"
         logger.warning(f"Hardware encoder ({chosen_encoder_name}) failed or timed out: {err_msg_initial}")
         # Automatic fallback to universal CPU encoding (libx264) if chosen hardware encoder fails
@@ -4046,7 +4099,7 @@ def render_clip_to_mp4(
                 "-c:a", "aac", "-b:a", "192k",
                 "-pix_fmt", "yuv420p",
                 "-movflags", "+faststart",
-                "-shortest",
+                "-t", f"{dur:.3f}",
                 str(output_mp4_path)
             ]
             cpu_res_code = -1

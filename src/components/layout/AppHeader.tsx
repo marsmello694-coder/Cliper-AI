@@ -2,6 +2,7 @@ import React from 'react';
 import { Bookmark, Check, Heart, RefreshCw, Trash2 } from 'lucide-react';
 import { LanguageSwitcher } from '../LanguageSwitcher';
 import { useLanguage } from '../../locales';
+import { BRAND_NAME_UPPER } from '../../brand';
 
 interface AppHeaderProps {
   toastMessage: string | null;
@@ -63,7 +64,7 @@ export const AppHeader: React.FC<AppHeaderProps> = ({
               <div>
                 <div className="logo-title-row">
                   <span className="prompt-marker">&gt;_</span>
-                  <h1 className="logo-title">CHEAT CLIP PRO</h1>
+                  <h1 className="logo-title">{BRAND_NAME_UPPER}</h1>
                   <span className="status-dot" title="Online" />
                 </div>
                 <p className="header-subtitle">&gt; {t.header.subtitle}</p>

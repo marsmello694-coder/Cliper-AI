@@ -1,5 +1,6 @@
 # ==============================================================================
-# Multi-stage Dockerfile for CheatClip Pro (React + Vite + FastAPI + FFmpeg)
+# Multi-stage Dockerfile for Cliper AI (React + Vite + FastAPI + FFmpeg)
+# Image name: cliper-ai (see brand.json "slug")
 # ==============================================================================
 
 # ── Stage 1: Build React Frontend ─────────────────────────────────────────────
@@ -50,9 +51,10 @@ RUN mkdir -p temp exports uploads fonts
 # Expose port
 EXPOSE 8000
 
-# Healthcheck
-HEALTHCHECK --interval=30s --timeout=10s --start-period=15s --retries=3 \
-  CMD curl -f http://localhost:8000/api/system-stats || exit 1
+# Healthcheck hits the real health route. /api/system-stats does not exist,
+# so the old check marked a healthy container as unhealthy.
+HEALTHCHECK --interval=30s --timeout=10s --start-period=40s --retries=3 \
+  CMD sh -c 'curl -fsS "http://127.0.0.1:${PORT:-8000}/api/health" || exit 1'
 
-# Start Uvicorn ASGI Server
-CMD ["python", "-m", "uvicorn", "backend.main:app", "--host", "0.0.0.0", "--port", "8000"]
+# Honor PORT from the environment (compose sets 8000).
+CMD ["sh", "-c", "python -m uvicorn backend.main:app --host 0.0.0.0 --port ${PORT:-8000}"]

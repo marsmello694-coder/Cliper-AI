@@ -1,11 +1,12 @@
 version: '3.8'
 
 services:
-  cheat-clip-pro:
+  cliper-ai:
+    image: cliper-ai:latest
     build:
       context: .
       dockerfile: Dockerfile
-    container_name: cheat-clip-pro
+    container_name: cliper-ai
     restart: unless-stopped
     ports:
       - "8000:8000"

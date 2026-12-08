@@ -1990,7 +1990,10 @@ export const ClipStudioSection: React.FC<ClipStudioSectionProps> = ({
       textCase,
       titleYPercent: safeTitleY,
       titleXPercent: safeTitleX,
-      cropXPercent: isManualCropX ? manualCropX : undefined,
+      // Always send the framing on screen (including the face-tracking crop).
+      // The server used to re-detect and pan on its own, so the file did not
+      // match this preview. Streamer layouts still get faceBox for the webcam.
+      cropXPercent: previewCropPercent,
       subtitleYPercent: safeSubtitleY,
       subtitleOffsetSeconds,
       subtitlePositionMode,

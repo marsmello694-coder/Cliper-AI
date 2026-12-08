@@ -224,14 +224,13 @@ export async function renderClipClientSide(options: ClientRenderOptions): Promis
   } else if (aspectRatio === '9:16') {
     targetWidth = 1080;
     targetHeight = 1920;
-    if (isBlurred) {
-      filterStr = `[0:v]split=2[in_bg][in_fg];[in_bg]scale=360:640:force_original_aspect_ratio=increase,crop=360:640,boxblur=8:2,scale=${targetWidth}:${targetHeight}[bg];[in_fg]scale=${targetWidth}:${targetHeight}:force_original_aspect_ratio=decrease[fg];[bg][fg]overlay=(W-w)/2:(H-h)/2:shortest=1[v]`;
-    } else if (backgroundStyle === 'black') {
-      filterStr = `[0:v]scale=${targetWidth}:${targetHeight}:force_original_aspect_ratio=decrease,pad=${targetWidth}:${targetHeight}:(ow-iw)/2:(oh-ih)/2:black[v]`;
-    } else {
-      // Face-tracking horizontal crop
-      filterStr = `[0:v]crop=ih*9/16:ih:max(0\\,min(iw-ow\\,iw*${face_cx.toFixed(3)}-ow/2)):(ih-oh)/2,scale=${targetWidth}:${targetHeight}[v]`;
-    }
+    // Match the preview: 9:16 is always a cover crop, including background "black".
+    // The old branch letterboxed 16:9 into a vertical frame, so the export was
+    // mostly black bars and ignored the crop slider.
+    const cropExpr = cropXPercent !== undefined
+      ? `(iw-min(iw\\,ih*9/16))*${Math.max(0, Math.min(1, cropXPercent / 100)).toFixed(4)}`
+      : `iw*${face_cx.toFixed(3)}-min(iw\\,ih*9/16)/2`;
+    filterStr = `[0:v]crop=min(iw\\,ih*9/16):min(ih\\,iw*16/9):max(0\\,min(iw-ow\\,${cropExpr})):max(0\\,(ih-oh)/2),scale=${targetWidth}:${targetHeight},setsar=1[v]`;
   } else if (aspectRatio === '1:1') {
     targetWidth = 1080;
     targetHeight = 1920;
@@ -281,7 +280,6 @@ export async function renderClipClientSide(options: ClientRenderOptions): Promis
     '-crf', '25',
     '-c:a', 'aac',
     '-b:a', '128k',
-    '-shortest',
     '-max_muxing_queue_size', '2048',
     '-movflags', '+faststart',
     outputName

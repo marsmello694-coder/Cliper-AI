@@ -3,6 +3,9 @@ import path from 'path';
 import fs from 'fs';
 import { fileURLToPath } from 'url';
 import readline from 'readline';
+import { chooseDevPorts } from './ports.js';
+
+const brand = JSON.parse(fs.readFileSync(path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', 'brand.json'), 'utf-8'));
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -52,7 +55,7 @@ function killProcess(child) {
 function shutdown(exitCode = 0) {
   if (isShuttingDown) return;
   isShuttingDown = true;
-  console.log(`\n${COLORS.yellow}⚡ [Cheat Clip PRO] Shutting down frontend & backend processes...${COLORS.reset}`);
+  console.log(`\n${COLORS.yellow}⚡ [${brand.name}] Shutting down frontend & backend processes...${COLORS.reset}`);
   for (const child of children) {
     killProcess(child);
   }
@@ -105,26 +108,40 @@ function runService(name, command, args, color) {
   return proc;
 }
 
-const BACKEND_PORT = process.env.BACKEND_PORT || process.env.PORT || '27889';
-const FRONTEND_PORT = process.env.FRONTEND_PORT || process.env.VITE_PORT || '27888';
-process.env.BACKEND_PORT = BACKEND_PORT;
-process.env.FRONTEND_PORT = FRONTEND_PORT;
+const chosen = await chooseDevPorts(process.env);
+process.env.BACKEND_PORT = String(chosen.backendPort);
+process.env.FRONTEND_PORT = String(chosen.frontendPort);
+process.env.CLIPER_PORTS_LOCKED = '1';
 
 console.log(`${COLORS.bold}${COLORS.cyan}===================================================${COLORS.reset}`);
-console.log(`${COLORS.bold}  Starting Cheat Clip PRO Development Environment   ${COLORS.reset}`);
+console.log(`${COLORS.bold}  Starting ${brand.name}   ${COLORS.reset}`);
 console.log(`${COLORS.bold}${COLORS.cyan}===================================================${COLORS.reset}`);
-console.log(`  ${COLORS.cyan}Web App UI:     ${COLORS.reset}http://localhost:${FRONTEND_PORT}`);
-console.log(`  ${COLORS.magenta}Backend API:    ${COLORS.reset}http://localhost:${BACKEND_PORT}`);
-console.log(`  ${COLORS.gray}API Docs:       ${COLORS.reset}http://localhost:${BACKEND_PORT}/docs\n`);
+if (chosen.frontendMoved || chosen.backendMoved) {
+  console.log(`${COLORS.yellow}  Default port was busy. Using a free port instead (nothing was killed).${COLORS.reset}`);
+  if (chosen.frontendMoved) {
+    console.log(`${COLORS.yellow}  UI port ${chosen.preferredFront} is taken → ${chosen.frontendPort}${COLORS.reset}`);
+  }
+  if (chosen.backendMoved) {
+    console.log(`${COLORS.yellow}  API port ${chosen.preferredBack} is taken → ${chosen.backendPort}${COLORS.reset}`);
+  }
+}
+console.log(`  ${COLORS.cyan}Web App UI:     ${COLORS.reset}http://127.0.0.1:${chosen.frontendPort}`);
+console.log(`  ${COLORS.magenta}Backend API:    ${COLORS.reset}http://127.0.0.1:${chosen.backendPort}`);
+console.log(`  ${COLORS.gray}API Docs:       ${COLORS.reset}http://127.0.0.1:${chosen.backendPort}/docs\n`);
 
 // 1. Start Python FastAPI Backend Server
 const backendScript = path.join(rootDir, 'scripts', 'start-backend.js');
 runService('backend', process.execPath, [backendScript], COLORS.magenta);
 
-// 2. Start Vite Frontend Dev Server
+// 2. Start Vite Frontend Dev Server on the SAME ports printed above.
 const viteBin = path.join(rootDir, 'node_modules', 'vite', 'bin', 'vite.js');
 if (fs.existsSync(viteBin)) {
-  runService('frontend', process.execPath, [viteBin], COLORS.cyan);
+  runService('frontend', process.execPath, [
+    viteBin,
+    '--host', '127.0.0.1',
+    '--port', String(chosen.frontendPort),
+    '--strictPort',
+  ], COLORS.cyan);
 } else {
   const npmCmd = isWindows ? 'cmd.exe' : 'npm';
   const npmArgs = isWindows ? ['/d', '/s', '/c', 'npm run dev-frontend'] : ['run', 'dev-frontend'];

@@ -2,6 +2,9 @@ import { spawn, spawnSync } from 'child_process';
 import path from 'path';
 import fs from 'fs';
 import { fileURLToPath } from 'url';
+import { checkPortFree, findFreePort } from './ports.js';
+
+const brand = JSON.parse(fs.readFileSync(path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', 'brand.json'), 'utf-8'));
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -198,7 +201,7 @@ function installDependencies(candidate) {
 }
 
 async function start() {
-  console.log('\x1b[36m%s\x1b[0m', '⚡ [Cheat Clip Pro] Initializing Fast & Resilient Python Backend Server...');
+  console.log('\x1b[36m%s\x1b[0m', `⚡ [${brand.name}] Initializing Python backend...`);
 
   const candidates = findPythonCandidates();
   let selectedCandidate = null;
@@ -240,42 +243,26 @@ async function start() {
   const pythonExe = selectedCandidate.exe;
   const baseArgs = selectedCandidate.args;
   const backendEnv = getSanitizedEnv(pythonExe);
-  const backendPort = process.env.BACKEND_PORT || process.env.PORT || '27889';
-
-  // Automatically terminate any zombie process holding the target port before starting
+  // Do not read PORT. It is ambiguous and used to desync the UI proxy.
+  let backendPort = process.env.BACKEND_PORT || '27889';
+  const locked = process.env.CLIPER_PORTS_LOCKED === '1';
   try {
-    if (isWindows) {
-      const netstat = spawnSync('cmd.exe', ['/c', `netstat -ano | findstr :${backendPort}`], { encoding: 'utf8' });
-      if (netstat.stdout) {
-        const lines = netstat.stdout.trim().split('\n');
-        for (const line of lines) {
-          if (line.includes('LISTENING') || line.includes(`:${backendPort}`)) {
-            const parts = line.trim().split(/\s+/);
-            const pid = parts[parts.length - 1];
-            if (pid && pid !== '0' && pid !== String(process.pid)) {
-              try {
-                spawnSync('taskkill', ['/F', '/PID', pid], { stdio: 'ignore' });
-                console.log(`\x1b[33m[INFO] Automatically freed port ${backendPort} by terminating stale process (PID: ${pid}).\x1b[0m`);
-              } catch {}
-            }
-          }
-        }
+    const preferred = parseInt(backendPort, 10);
+    const free = await checkPortFree(preferred);
+    if (!free) {
+      if (locked) {
+        console.error('\x1b[31m%s\x1b[0m', `❌ Port ${preferred} was taken before the backend could bind.`);
+        console.error('\x1b[33m%s\x1b[0m', '   Stop the other program, or run start.sh / npm run dev again so both servers pick a new free pair.');
+        process.exit(1);
       }
-    } else {
-      const lsof = spawnSync('lsof', ['-ti', `:${backendPort}`], { encoding: 'utf8' });
-      if (lsof.stdout) {
-        const pids = lsof.stdout.trim().split('\n');
-        for (const pid of pids) {
-          if (pid && pid !== String(process.pid)) {
-            try {
-              process.kill(Number(pid), 'SIGKILL');
-              console.log(`\x1b[33m[INFO] Automatically freed port ${backendPort} by terminating stale process (PID: ${pid}).\x1b[0m`);
-            } catch {}
-          }
-        }
-      }
+      const next = await findFreePort(preferred + 1);
+      console.log('\x1b[33m%s\x1b[0m', `Port ${preferred} is in use. Backend will listen on ${next} instead. Set BACKEND_PORT=${next} for the frontend proxy.`);
+      backendPort = String(next);
     }
-  } catch {}
+  } catch (err) {
+    console.error('\x1b[31m%s\x1b[0m', err?.message || err);
+    process.exit(1);
+  }
 
   const uvicornArgs = [
     ...baseArgs,

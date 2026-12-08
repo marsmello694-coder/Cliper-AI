@@ -1,3 +1,5 @@
+import { BRAND_NAME } from '../brand';
+
 export const en = {
   header: {
     subtitle: "Advanced AI YouTube & Video Clipper / Downloader",
@@ -82,7 +84,7 @@ export const en = {
     aiModelLabel: "AI Model Selection",
     fetchingModels: "Fetching available...",
     resilienceTip: "Free Tier Resilience:",
-    resilienceDesc: "If a model encounters quota limits or errors, Cheat Clip Pro automatically tries all newer and older Flash models (3.x, 2.5, 2.0, 1.5) fetched from your API key until clips are successfully found!",
+    resilienceDesc: `If a model encounters quota limits or errors, ${BRAND_NAME} automatically tries all newer and older Flash models (3.x, 2.5, 2.0, 1.5) fetched from your API key until clips are successfully found!`,
     revealKey: "[ REVEAL ]",
     maskKey: "[ MASK ]",
 
@@ -395,7 +397,7 @@ export const en = {
       muxingContainer: "Muxing MP4 container (Audio + Video)...",
       exportComplete: "Render complete & saved!",
     },
-    heading: "Cheat Clip Auto Clipper",
+    heading: `${BRAND_NAME} Auto Clipper`,
     subtext: "Real-time video layout framing, dynamic subtitle typography, and batch GPU-accelerated 1080x1920 export",
     previewClip: "[+] Previewing Clip:",
     resetToDefaults: "Reset to Defaults",
@@ -785,7 +787,7 @@ export const en = {
     clipTitleLabel: "Clip Title / Filename:",
   },
   updateModal: {
-    title: "Cheat Clip PRO Updates",
+    title: `${BRAND_NAME} Updates`,
     subtitle: "Check for new features, bug fixes, and update with automatic restart",
     currentVersion: "Current Version",
     branch: "Branch",
@@ -795,21 +797,25 @@ export const en = {
     checkUpdateBtn: "Check for Updates",
     checkingAgain: "Checking again...",
     upToDateTitle: "You're on the latest version!",
-    upToDateDesc: "Cheat Clip PRO is completely up to date with the remote repository.",
+    upToDateDesc: `${BRAND_NAME} is up to date with the remote repository.`,
     updateAvailableTitle: "New update available!",
     updateAvailableDesc: (count: number) => `${count} new update${count > 1 ? 's' : ''} available from GitHub.`,
     newCommits: "What's New in this Update:",
     updateRestartBtn: "Update & Restart App",
-    updatingApp: "Updating Cheat Clip PRO...",
+    updatingApp: `Updating ${BRAND_NAME}...`,
     restartBtn: "Restart App",
-    restartingTitle: "Restarting Cheat Clip PRO...",
+    restartingTitle: `Restarting ${BRAND_NAME}...`,
     restartingDesc: "Please wait while the server restarts and frees ports. This page will automatically reconnect once the app is back online.",
     reconnecting: "Reconnecting to server...",
     reconnected: "Connected! Reloading app...",
     updateSuccessNotice: "Successfully updated! Relaunching servers...",
     errorTitle: "Update Error",
     closeBtn: "Close",
-  }
+  },
+  status: {
+    backendStarting: `Starting ${BRAND_NAME} backend...`,
+    backendOffline: `[CONN] ${BRAND_NAME} backend is not detected.\nRun start.sh, start.bat, or npm run dev, then open the URL printed in the terminal.\nIf Python packages are missing: pip install -r requirements.txt`,
+  },
 };
 
 export type Translations = typeof en;

@@ -711,9 +711,9 @@ export async function renderClipWebCodecs(options: WebCodecsRenderOptions): Prom
   if (effectiveFaceBox && typeof effectiveFaceBox.cx === 'number') {
     fcx = effectiveFaceBox.cx;
     if (typeof effectiveFaceBox.cy === 'number') fcy = effectiveFaceBox.cy;
-  } else if (cropXPercent !== undefined) {
-    fcx = Math.max(0.05, Math.min(0.95, cropXPercent / 100));
   }
+  // cropXPercent is CSS object-position (0 = left, 100 = right). It is applied
+  // to the main-frame crop below and must not be reused as a face center.
   fcx = Math.max(0.08, Math.min(0.92, fcx));
   fcy = Math.max(0.08, Math.min(0.92, fcy));
 
@@ -931,8 +931,30 @@ export async function renderClipWebCodecs(options: WebCodecsRenderOptions): Prom
   // Frame stepping helper with safety timeout & hardware decode readiness
   const seekTo = (time: number): Promise<void> => {
     return new Promise((resolve) => {
-      if (Math.abs(video.currentTime - time) < 0.005) {
-        resolve();
+      const presentFrame = () => {
+        const rvfc = (video as any).requestVideoFrameCallback;
+        let done = false;
+        const go = () => {
+          if (done) return;
+          done = true;
+          resolve();
+        };
+        const backup = window.setTimeout(go, 700);
+        if (typeof rvfc === 'function') {
+          rvfc.call(video, () => {
+            window.clearTimeout(backup);
+            go();
+          });
+        } else {
+          requestAnimationFrame(() => {
+            window.clearTimeout(backup);
+            go();
+          });
+        }
+      };
+      // Drawing before the decoder presents a frame encodes black.
+      if (video.readyState >= 2 && Math.abs(video.currentTime - time) < 0.005) {
+        presentFrame();
         return;
       }
       let resolved = false;
@@ -948,17 +970,29 @@ export async function renderClipWebCodecs(options: WebCodecsRenderOptions): Prom
       };
 
       const onSeeked = () => {
-        if (typeof (video as any).requestVideoFrameCallback === 'function') {
-          (video as any).requestVideoFrameCallback(() => finish());
+        const rvfc = (video as any).requestVideoFrameCallback;
+        const backup = window.setTimeout(finish, 700);
+        if (typeof rvfc === 'function') {
+          rvfc.call(video, () => {
+            window.clearTimeout(backup);
+            finish();
+          });
         } else {
-          finish();
+          requestAnimationFrame(() => {
+            window.clearTimeout(backup);
+            finish();
+          });
         }
       };
 
       video.addEventListener('seeked', onSeeked, { once: true });
       video.addEventListener('error', finish, { once: true });
-      timer = setTimeout(finish, 500);
-      video.currentTime = time;
+      timer = setTimeout(onSeeked, 1500);
+      try {
+        video.currentTime = time;
+      } catch {
+        finish();
+      }
     });
   };
 
@@ -1042,21 +1076,33 @@ export async function renderClipWebCodecs(options: WebCodecsRenderOptions): Prom
         const fgY = (targetHeight - fgH) / 2;
         ctx.drawImage(video, fgX, fgY, fgW, fgH);
       } else if (aspectRatio === '9:16') {
-        const cropW = Math.min(video.videoWidth, video.videoHeight * (9 / 16));
-        const cropH = video.videoHeight;
-        const cropX = Math.max(0, Math.min(video.videoWidth - cropW, video.videoWidth * fcx - cropW / 2));
-        const cropY = 0;
-        ctx.drawImage(video, cropX, cropY, cropW, cropH, 0, 0, 1080, 1920);
+        const vw = video.videoWidth || 0;
+        const vh = video.videoHeight || 0;
+        const cropW = Math.min(vw, vh * (9 / 16));
+        const cropH = Math.min(vh, vw * (16 / 9));
+        const maxX = Math.max(0, vw - cropW);
+        const cropX = cropXPercent !== undefined
+          ? maxX * Math.max(0, Math.min(1, cropXPercent / 100))
+          : Math.max(0, Math.min(maxX, vw * fcx - cropW / 2));
+        const cropY = Math.max(0, (vh - cropH) / 2);
+        if (cropW >= 2 && cropH >= 2) {
+          ctx.drawImage(video, cropX, cropY, cropW, cropH, 0, 0, 1080, 1920);
+        }
       } else if (aspectRatio === '1:1') {
         const squareSize = 1080;
-        const scaleSquare = Math.max(squareSize / video.videoWidth, squareSize / video.videoHeight);
-        const cropW = video.videoWidth * scaleSquare;
-        const cropH = video.videoHeight * scaleSquare;
+        const vw = video.videoWidth || 1;
+        const vh = video.videoHeight || 1;
+        const scaleSquare = Math.max(squareSize / vw, squareSize / vh);
+        const drawW = vw * scaleSquare;
+        const drawH = vh * scaleSquare;
+        const ratio = cropXPercent !== undefined
+          ? Math.max(0, Math.min(1, cropXPercent / 100))
+          : 0.5;
         ctx.save();
         ctx.beginPath();
         ctx.rect(0, 420, squareSize, squareSize);
         ctx.clip();
-        ctx.drawImage(video, (squareSize - cropW) / 2, 420 + (squareSize - cropH) / 2, cropW, cropH);
+        ctx.drawImage(video, -((drawW - squareSize) * ratio), 420 + (squareSize - drawH) / 2, drawW, drawH);
         ctx.restore();
       } else if (aspectRatio === '4:3') {
         const boxW = 1080;

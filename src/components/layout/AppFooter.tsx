@@ -1,4 +1,5 @@
 import React from 'react';
+import { BRAND_BASED_ON, BRAND_NAME, BRAND_ORIGINAL_AUTHOR } from '../../brand';
 
 export const AppFooter: React.FC = () => {
   return (
@@ -29,7 +30,8 @@ export const AppFooter: React.FC = () => {
           lineHeight: 1.6,
         }}
       >
-        <span>Made with love by Galih</span>
+        <span>{BRAND_NAME}</span>
+        <span>· based on {BRAND_BASED_ON} by</span>
         <a
           href="https://johansa.com"
           target="_blank"
@@ -52,9 +54,8 @@ export const AppFooter: React.FC = () => {
             e.currentTarget.style.textShadow = 'none';
           }}
         >
-          Johansa
+          {BRAND_ORIGINAL_AUTHOR}
         </a>
-        <span>Juansaputra</span>  
       </div>
     </footer>
   );

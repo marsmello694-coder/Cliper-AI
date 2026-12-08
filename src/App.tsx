@@ -6,6 +6,7 @@ import { useLanguage } from './locales';
 
 import type { AnalyzeResponse, ViralClip } from './types';
 import { AppHeader } from './components/layout/AppHeader';
+import { BackendStatusBanner } from './components/BackendStatusBanner';
 import { WorkflowTabs } from './components/layout/WorkflowTabs';
 import { SourceInputTab } from './components/tabs/SourceInputTab';
 import { RecommendedClipsTab } from './components/tabs/RecommendedClipsTab';
@@ -447,6 +448,7 @@ export default function App() {
         onOpenGlobalClearModal={() => setShowGlobalClearModal(true)}
         onOpenUpdateModal={() => setIsUpdateModalOpen(true)}
       />
+      <BackendStatusBanner />
 
       <div className="app-container">
         <WorkflowTabs

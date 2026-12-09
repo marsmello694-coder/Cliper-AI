@@ -3,6 +3,7 @@ import { CAPTION_STYLE_CONFIG, applyLetterCase, getFontWeightForFamily, getFontF
 import type { CaptionChunk } from './captionUtils';
 import type { CaptionStyle, SubtitlePositionMode } from '../types';
 import { detectFaceClientSide } from '../utils/clientFaceDetector';
+import { normalizeBurnedCaption, paintBurnedCaption } from './burnedCaption';
 
 export interface WebCodecsRenderOptions {
   videoSourceUrl: string;
@@ -33,6 +34,11 @@ export interface WebCodecsRenderOptions {
   facecamPosition?: string;
   faceBox?: { found?: boolean; cx: number; cy: number; w?: number; h?: number };
   cropXPercent?: number;
+  burnedCaptionMode?: 'off' | 'blur' | 'cover' | 'zoom';
+  burnedCaptionYPercent?: number;
+  burnedCaptionHeightPercent?: number;
+  burnedCaptionFullWidth?: boolean;
+  burnedCaptionWidthPercent?: number;
   // Watermark
   watermarkEnabled?: boolean;
   watermarkType?: 'image' | 'text';
@@ -560,6 +566,11 @@ export async function renderClipWebCodecs(options: WebCodecsRenderOptions): Prom
     facecamPosition = 'auto',
     faceBox,
     cropXPercent,
+    burnedCaptionMode,
+    burnedCaptionYPercent,
+    burnedCaptionHeightPercent,
+    burnedCaptionFullWidth,
+    burnedCaptionWidthPercent,
     watermarkEnabled = false,
     watermarkType = 'image',
     watermarkUrl,
@@ -1179,6 +1190,18 @@ export async function renderClipWebCodecs(options: WebCodecsRenderOptions): Prom
 
     const elapsedSec = currentSec - startTime;
     const captionTimestamp = (clipTimeOffset > 0 ? (clipTimeOffset + elapsedSec) : currentSec) - subtitleOffsetSeconds;
+
+    paintBurnedCaption(
+      ctx,
+      canvas,
+      normalizeBurnedCaption({
+        mode: burnedCaptionMode,
+        yPercent: burnedCaptionYPercent,
+        heightPercent: burnedCaptionHeightPercent,
+        fullWidth: burnedCaptionFullWidth,
+        widthPercent: burnedCaptionWidthPercent,
+      }),
+    );
 
     // Draw Title Overlay
     drawTitleOnCanvas(

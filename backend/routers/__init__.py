@@ -4,6 +4,7 @@ from backend.routers.downloads import router as downloads_router
 from backend.routers.media import router as media_router
 from backend.routers.render import router as render_router
 from backend.routers.system import router as system_router
+from backend.routers.postiz import router as postiz_router
 
 __all__ = [
     "analyze_router",
@@ -12,4 +13,5 @@ __all__ = [
     "media_router",
     "render_router",
     "system_router",
+    "postiz_router",
 ]

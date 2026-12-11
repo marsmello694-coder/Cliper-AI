@@ -1,4 +1,6 @@
 import React, { useState, useEffect, useRef, useMemo } from 'react';
+import { PostizSettingsCard, openPostizDialog } from './PostizSection';
+import { captionForClip } from '../services/postizStore';
 import { 
   AlertTriangle, 
   RefreshCw, 
@@ -4630,6 +4632,8 @@ export const ClipStudioSection: React.FC<ClipStudioSectionProps> = ({
             </div>
           </div>
 
+          <PostizSettingsCard batchProgress={batchProgress} selectedClips={selectedClips} />
+
           {/* 10. Hardware Acceleration & Video Encoder (Placed at the very bottom of controls pane) */}
           <div className="studio-card-group group-hw">
             <div className="group-header" style={{ marginBottom: '0.65rem' }}>
@@ -5517,6 +5521,23 @@ export const ClipStudioSection: React.FC<ClipStudioSectionProps> = ({
               {batchProgress && batchProgress.clips.some(c => c.status === 'completed') && (
                 <div className="history-recent-list">
                   <span className="recent-list-title">{t.studio.recentFilesTitle}</span>
+                  <button
+                    type="button"
+                    className="quick-dl-btn"
+                    style={{ marginLeft: '0.5rem' }}
+                    onClick={() => {
+                      const drafts = (batchProgress?.clips || [])
+                        .filter((item) => item.status === 'completed' && item.download_url)
+                        .map((item) => ({
+                          downloadUrl: item.download_url || '',
+                          title: item.title,
+                          caption: captionForClip(selectedClips[item.clip_index], item.title),
+                        }));
+                      if (drafts.length) openPostizDialog(drafts);
+                    }}
+                  >
+                    {t.studio.postizSendAll}
+                  </button>
                   <div className="recent-items-scroll">
                     {batchProgress.clips.filter(c => c.status === 'completed').map((c, i) => {
                       let rawBaseTitle = (c.base_title || '').trim();
@@ -6175,14 +6196,27 @@ export const ClipStudioSection: React.FC<ClipStudioSectionProps> = ({
                         )}
                         {clip.status === 'completed' && (
                           clip.download_url ? (
-                            <a
-                              href={dlUrlWithTitle}
-                              download={`${finalClipName}.mp4`}
-                              className="quick-dl-btn"
-                              title={`Download ${finalClipName}.mp4`}
-                            >
-                              ⬇️ MP4
-                            </a>
+                            <span style={{ display: 'inline-flex', gap: '0.35rem' }}>
+                              <a
+                                href={dlUrlWithTitle}
+                                download={`${finalClipName}.mp4`}
+                                className="quick-dl-btn"
+                                title={`Download ${finalClipName}.mp4`}
+                              >
+                                ⬇️ MP4
+                              </a>
+                              <button
+                                type="button"
+                                className="quick-dl-btn"
+                                onClick={() => openPostizDialog([{
+                                  downloadUrl: clip.download_url || '',
+                                  title: clip.title,
+                                  caption: captionForClip(selectedClips[clip.clip_index], clip.title),
+                                }])}
+                              >
+                                {t.studio.postizSend}
+                              </button>
+                            </span>
                           ) : (
                             <span className="quick-dl-btn" style={{ background: 'rgba(16, 185, 129, 0.15)', color: '#10b981' }}>
                               ✓ Done

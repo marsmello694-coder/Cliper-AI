@@ -38,6 +38,19 @@ Skrip itu akan:
 
 - UI: `http://127.0.0.1:27888` (atau port pengganti yang tercetak)
 - API: `http://127.0.0.1:27889`
+
+## Kirim klip ke TikTok (Postiz)
+
+[Postiz](https://postiz.com) adalah penjadwal media sosial. Cliper AI memakai [Public API](https://docs.postiz.com/public-api/introduction) mereka.
+
+1. Buat akun di [postiz.com](https://postiz.com), atau jalankan Postiz sendiri.
+2. Di Postiz, sambungkan akun TikTok.
+3. Buka **Settings** di Postiz, buat **API key**.
+4. Di Cliper AI, bagian **Posting Otomatis (Postiz)**, tempel kunci itu. Biarkan URL kosong untuk cloud (`https://api.postiz.com/public/v1`). Kalau Postiz ada di server sendiri, isi `https://server-anda/api/public/v1`.
+5. Klik **Tes Koneksi**, pilih channel TikTok.
+6. Setelah render, klik **Kirim ke TikTok** pada klip, atau **Kirim semua klip terpilih**.
+
+Kunci tidak ditulis ke log. Permintaan ke Postiz lewat server lokal. TikTok yang belum diaudit sering hanya menerima privasi **Hanya saya**. Pembuatan postingan dibatasi sekitar 90 permintaan per jam (100 di cloud). Paket Postiz membatasi jumlah channel dan postingan per bulan, bukan batas per jam itu.
 - Dokumentasi API: `http://127.0.0.1:27889/docs`
 
 ### Pasang FFmpeg

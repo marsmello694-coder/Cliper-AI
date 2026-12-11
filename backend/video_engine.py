@@ -2628,7 +2628,12 @@ def generate_ass_file(
     title_font_size_px: Optional[int] = None,
     title_text_case: Optional[str] = None,
     title_x_percent: Optional[float] = 50.0,
-    subtitle_offset_seconds: Optional[float] = 0.0
+    subtitle_offset_seconds: Optional[float] = 0.0,
+    caption_animation: Optional[str] = "pop",
+    caption_effect: Optional[str] = "classic",
+    caption_text_color: Optional[str] = None,
+    caption_active_color: Optional[str] = None,
+    caption_single_color: bool = False,
 ) -> str:
     """
     Generates an Advanced SubStation Alpha (.ass) subtitle and title file with karaoke / word-level animation.
@@ -2657,10 +2662,14 @@ def generate_ass_file(
     else:
         formatted_title, title_line_count = "", 1
 
+    from backend.video.canvas import play_res
+    from backend.video.caption_fx import active_word_tag, apply_effect, hex_to_ass, idle_word_tag, line_position
+
     is_landscape = (target_aspect_ratio == "16:9_landscape")
-    canvas_w = 1920 if is_landscape else 1080
-    canvas_h = 1080 if is_landscape else 1920
-    center_x = 960 if is_landscape else 540
+    canvas_w, canvas_h = play_res(target_aspect_ratio)
+    center_x = canvas_w // 2
+    caption_animation = (caption_animation or "pop").strip().lower()
+    caption_single_color = bool(caption_single_color)
 
     # 2. Font Sizes based on preset, with automatic scale-down for 3+ line titles
     if is_landscape:
@@ -2846,6 +2855,30 @@ def generate_ass_file(
         outline_w = 3.6
         shadow_w = 1.8
 
+    primary_color = hex_to_ass(caption_text_color, primary_color)
+    if caption_active_color and not caption_single_color:
+        highlight_color = hex_to_ass(caption_active_color, highlight_color)
+    if caption_single_color:
+        highlight_color = primary_color
+    sub_border_style, outline_w, shadow_w, outline_color, back_color = apply_effect(
+        caption_effect, outline_w, shadow_w, outline_color, back_color, highlight_color
+    )
+
+    # Native 4:5 and 1:1 files use their own height. Older ratios already match play_res.
+    if target_aspect_ratio in ("4:5", "1:1_native", "1:1_file"):
+        if subtitle_position_mode == "center":
+            sub_y = int(round(canvas_h * (float(subtitle_center_y_percent or 50.0) / 100.0)))
+        elif subtitle_y_percent is not None:
+            sub_y = int(round(canvas_h * (1.0 - (float(subtitle_y_percent) / 100.0))))
+        else:
+            sub_y = int(round(canvas_h * 0.82))
+        sub_y = max(24, min(canvas_h - 24, sub_y))
+        if title_y_percent is not None:
+            title_y = int(round(canvas_h * (float(title_y_percent) / 100.0)))
+        else:
+            title_y = int(round(canvas_h * 0.12))
+        title_y = max(8, min(canvas_h - 48, title_y))
+
     # Title styling: clean transparent background across ALL formats (no black box border)
     title_box_back = "&H00000000"
     title_border_style = 1
@@ -2869,7 +2902,7 @@ Collisions: Reverse
 [V4+ Styles]
 Format: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour, BackColour, Bold, Italic, Underline, StrikeOut, ScaleX, ScaleY, Spacing, Angle, BorderStyle, Outline, Shadow, Alignment, MarginL, MarginR, MarginV, Encoding
 Style: TitleStyle,{eff_title_font},{title_font_size},&H00FFFFFF,&H000000FF,&H00000000,{title_box_back},{t_bold},0,0,0,100,100,0,0,{title_border_style},4.4,2.0,8,40,40,0,1
-Style: SubStyle,{eff_sub_font},{sub_font_size},{primary_color},&H000000FF,{outline_color},{back_color},{s_bold},0,0,0,100,100,0,0,1,{outline_w},{shadow_w},2,40,40,0,1
+Style: SubStyle,{eff_sub_font},{sub_font_size},{primary_color},&H000000FF,{outline_color},{back_color},{s_bold},0,0,0,100,100,0,0,{sub_border_style},{outline_w},{shadow_w},2,40,40,0,1
 
 [Events]
 Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
@@ -3011,8 +3044,9 @@ Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
             else:
                 chunk_bounds[0] = (first_speech_time, c_e)
                 intro_text = " ".join(item["word_text"] for item in chunks[0])
+                intro_motion = line_position(caption_animation, center_x, sub_y)
                 events.append(
-                    f"Dialogue: 0,0:00:00.00,{format_ass_timestamp(first_speech_time)},SubStyle,,0,0,0,,{{\\q2\\an{sub_align}\\pos({center_x},{sub_y})}}{intro_text}"
+                    f"Dialogue: 0,0:00:00.00,{format_ass_timestamp(first_speech_time)},SubStyle,,0,0,0,,{{\\q2\\an{sub_align}{intro_motion}}}{intro_text}"
                 )
 
         # Step D: Partition each chunk into strictly contiguous active-word time slices
@@ -3069,27 +3103,26 @@ Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
                     w_txt = item["word_text"]
                     if idx == active_idx:
                         # Bouncing pop effect animation matching studio preview (scale 1.0 -> 1.16 pop -> 1.08 settle)
-                        bounce_tag = (
-                            r"{\c" + highlight_color + r"\3c" + outline_color +
-                            rf"\fscx100\fscy100\t(0,{pop_ms},\fscx116\fscy116)\t({pop_ms},{settle_ms},\fscx108\fscy108)}}" +
-                            w_txt +
-                            r"{\fscx100\fscy100\c" + primary_color + r"\3c" + outline_color + r"}"
-                        )
-                        line_parts.append(bounce_tag)
+                        line_parts.append(active_word_tag(
+                            caption_animation, w_txt, highlight_color, primary_color, outline_color,
+                            pop_ms, settle_ms, caption_single_color,
+                        ))
                     else:
-                        line_parts.append(w_txt)
+                        line_parts.append(idle_word_tag(caption_animation, w_txt, idx, active_idx))
 
                 styled_line = " ".join(line_parts)
                 # Lock position to sub_y with \q2\an{sub_align}\pos(center_x, sub_y)
+                motion = line_position(caption_animation, center_x, sub_y)
                 events.append(
-                    f"Dialogue: 0,{format_ass_timestamp(w_start)},{format_ass_timestamp(w_end)},SubStyle,,0,0,0,,{{\\q2\\an{sub_align}\\pos({center_x},{sub_y})}}{styled_line}"
+                    f"Dialogue: 0,{format_ass_timestamp(w_start)},{format_ass_timestamp(w_end)},SubStyle,,0,0,0,,{{\\q2\\an{sub_align}{motion}}}{styled_line}"
                 )
 
             # Keep caption text visible during natural speech pauses until next chunk starts
             if idle_slice and idle_slice[1] > idle_slice[0]:
                 unhighlighted_tail = " ".join(item["word_text"] for item in chunk)
+                tail_motion = line_position("pop" if caption_animation == "typewriter" else caption_animation, center_x, sub_y)
                 events.append(
-                    f"Dialogue: 0,{format_ass_timestamp(idle_slice[0])},{format_ass_timestamp(idle_slice[1])},SubStyle,,0,0,0,,{{\\q2\\an{sub_align}\\pos({center_x},{sub_y})}}{unhighlighted_tail}"
+                    f"Dialogue: 0,{format_ass_timestamp(idle_slice[0])},{format_ass_timestamp(idle_slice[1])},SubStyle,,0,0,0,,{{\\q2\\an{sub_align}{tail_motion}}}{unhighlighted_tail}"
                 )
 
     ass_content = ass_header + "\n".join(events) + "\n"
@@ -3577,10 +3610,14 @@ def build_ffmpeg_filtergraph(
     burned_caption_height_percent: float = 18.0,
     burned_caption_full_width: bool = True,
     burned_caption_width_percent: float = 100.0,
+    clip_layout: str = "auto",
+    facecam_portion: Optional[float] = None,
+    facecam_box: Optional[Dict[str, Any]] = None,
+    facecam_corner: str = "top_right",
 ) -> Tuple[str, str]:
     """
     Constructs the FFmpeg -filter_complex chain with proper aspect ratio center-cropping.
-    Canvas is always 1080x1920 (9:16). Delegated to backend.video.filtergraph.
+    Canvas is 1080x1920 for the legacy ratios. Delegated to backend.video.filtergraph.
     """
     from backend.video.filtergraph import build_ffmpeg_filtergraph as _build_fg
     return _build_fg(
@@ -3600,6 +3637,10 @@ def build_ffmpeg_filtergraph(
         burned_caption_height_percent=burned_caption_height_percent,
         burned_caption_full_width=burned_caption_full_width,
         burned_caption_width_percent=burned_caption_width_percent,
+        clip_layout=clip_layout,
+        facecam_portion=facecam_portion,
+        facecam_box=facecam_box,
+        facecam_corner=facecam_corner,
     )
 
 
@@ -3791,6 +3832,11 @@ def render_clip_to_mp4(
     on_process_spawned: Optional[Callable[[subprocess.Popen], None]] = None,
     source_offset: float = 0.0,
     source_duration: Optional[float] = None,
+    clip_layout: str = "auto",
+    facecam_portion: Optional[float] = None,
+    facecam_box: Optional[Dict[str, Any]] = None,
+    facecam_corner: str = "top_right",
+    sfx_cues: Optional[List[Dict[str, Any]]] = None,
 ) -> str:
     """
     Renders the final 1080x1920 short-form video with layout, aspect ratio, titles, subtitles,
@@ -3830,8 +3876,10 @@ def render_clip_to_mp4(
     # Dense per-shot tracking: crop keyframes that follow the speaker, dual-speaker
     # detection, and the position/size of a stationary webcam.
     face_track = None
-    wants_track = enable_face_tracking or is_streamer or streamer_preset == "dual_face"
-    if crop_x_percent is None and wants_track:
+    layout_name = (clip_layout or "auto").strip().lower()
+    needs_people = layout_name in ("auto_stack", "podcast", "full_person", "gaming_pip", "gaming_split")
+    wants_track = enable_face_tracking or is_streamer or streamer_preset == "dual_face" or needs_people
+    if wants_track and (crop_x_percent is None or needs_people):
         from backend.video.face_track import analyze_clip
         face_track = analyze_clip(video_path)
         if face_track and source_offset > 0:
@@ -3842,6 +3890,9 @@ def render_clip_to_mp4(
             if before:
                 shifted.insert(0, (0.0, before[-1]))
             face_track["keyframes"] = shifted
+        if face_track and crop_x_percent is not None:
+            # The preview already locked the main window. Keep dual-face data for stacks.
+            face_track["keyframes"] = []
         if face_track:
             if face_track.get("face_coverage", 0.0) < 0.2 or not enable_face_tracking or is_streamer:
                 # Too few faces to steer the crop (keep the saliency fallback), or a
@@ -3868,6 +3919,10 @@ def render_clip_to_mp4(
         burned_caption_height_percent=burned_caption_height_percent,
         burned_caption_full_width=burned_caption_full_width,
         burned_caption_width_percent=burned_caption_width_percent,
+        clip_layout=clip_layout,
+        facecam_portion=facecam_portion,
+        facecam_box=facecam_box,
+        facecam_corner=facecam_corner,
     )
 
     filter_chains = [filter_complex]
@@ -4010,6 +4065,23 @@ def render_clip_to_mp4(
             f"[{sfx_idx}:a]asetpts=PTS-STARTPTS,atrim=end={dur:.2f},volume={sfx_vol:.3f}[sfx_proc]"
         )
         audio_inputs_to_mix.append("[sfx_proc]")
+
+    # Extra sound effects at a chosen time (0.1s). The single hook upload above is unchanged.
+    for cue_i, cue in enumerate(sfx_cues or []):
+        cue_path = str((cue or {}).get("path") or "")
+        if not cue_path or not os.path.exists(cue_path):
+            continue
+        cue_idx = input_idx_counter
+        input_idx_counter += 1
+        extra_input_args.extend(["-i", cue_path])
+        cue_at = max(0.0, float((cue or {}).get("time") or 0.0))
+        delay_ms = int(round(cue_at * 1000.0))
+        cue_vol = max(0.0, min(2.0, float((cue or {}).get("volume") if (cue or {}).get("volume") is not None else 1.0)))
+        label = f"sfxcue{cue_i}"
+        filter_chains.append(
+            f"[{cue_idx}:a]adelay={delay_ms}|{delay_ms},volume={cue_vol:.3f}[{label}]"
+        )
+        audio_inputs_to_mix.append(f"[{label}]")
 
     # Mix audio streams together
     if len(audio_inputs_to_mix) > 1:

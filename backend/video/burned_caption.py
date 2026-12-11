@@ -61,9 +61,8 @@ def normalize_burned_caption(
 
 
 def canvas_size(aspect_ratio: Optional[str]) -> Tuple[int, int]:
-    if (aspect_ratio or "").strip().lower() == "16:9_landscape":
-        return 1920, 1080
-    return 1080, 1920
+    from backend.video.canvas import play_res
+    return play_res(aspect_ratio or "9:16")
 
 
 def _even(value: float) -> int:

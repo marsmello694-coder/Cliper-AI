@@ -1816,3 +1816,245 @@
   flex-shrink: 0;
 }
 
+.studio-extra-block {
+  margin-top: 0.8rem;
+  display: flex;
+  flex-direction: column;
+  gap: 0.45rem;
+}
+
+.studio-extra-note {
+  margin: 0;
+  font-size: 0.72rem;
+  color: var(--text-muted, #94a3b8);
+  line-height: 1.4;
+}
+
+.layout-chip-grid {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.35rem;
+}
+
+.color-row, .vol-line, .facecam-tools {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.35rem;
+  font-size: 0.75rem;
+}
+
+.vol-line {
+  flex-direction: column;
+  align-items: stretch;
+}
+
+.swatch {
+  width: 18px;
+  height: 18px;
+  border-radius: 50%;
+  border: 2px solid transparent;
+  cursor: pointer;
+}
+
+.swatch.on {
+  border-color: #fff;
+}
+
+.sfx-pair, .sfx-cue-list {
+  display: flex;
+  gap: 0.25rem;
+  align-items: center;
+}
+
+.sfx-cue-list {
+  flex-direction: column;
+  align-items: stretch;
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  font-size: 0.75rem;
+}
+
+.facecam-marker {
+  position: relative;
+  width: 100%;
+  max-width: 280px;
+  aspect-ratio: 16 / 9;
+  background: #111;
+  border: 1px solid rgba(255,255,255,0.15);
+  touch-action: none;
+}
+
+.facecam-marker img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  pointer-events: none;
+}
+
+.facecam-marker-box {
+  position: absolute;
+  border: 2px solid #38bdf8;
+  background: rgba(56, 189, 248, 0.25);
+}
+
+.layout-pip-video,
+.layout-half {
+  position: absolute;
+  z-index: 8;
+  pointer-events: none;
+  object-fit: cover;
+}
+
+.layout-pip-video {
+  border: 2px solid #fff;
+  border-radius: 6px;
+}
+
+.layout-half {
+  left: 0;
+  width: 100%;
+}
+
+.layout-half.top { top: 0; }
+.layout-half.bot { left: 0; width: 100%; }
+
+.second-strip {
+  display: flex;
+  gap: 4px;
+  overflow-x: auto;
+  padding: 0.45rem 0.2rem 0.2rem;
+  max-width: 100%;
+}
+
+.second-strip-cell {
+  flex: 0 0 46px;
+  height: 64px;
+  border: 1px solid rgba(255,255,255,0.15);
+  background: #111;
+  color: #cbd5e1;
+  padding: 0;
+  cursor: pointer;
+  position: relative;
+}
+
+.second-strip-cell img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+.second-strip-cell.is-active {
+  outline: 2px solid #38bdf8;
+}
+
+.real-preview-container:fullscreen,
+.real-preview-container:-webkit-full-screen {
+  width: min(100vw, calc(100vh * 9 / 16)) !important;
+  height: 100vh !important;
+  margin: 0 auto;
+  background: #000;
+}
+
+.real-preview-container.is-landscape:fullscreen {
+  width: min(100vw, calc(100vh * 16 / 9)) !important;
+  height: auto !important;
+  max-height: 100vh;
+}
+
+.real-preview-container.is-four-five:fullscreen {
+  width: min(100vw, calc(100vh * 4 / 5)) !important;
+}
+
+.real-preview-container.is-native-square:fullscreen {
+  width: min(100vw, 100vh) !important;
+  height: min(100vw, 100vh) !important;
+}
+
+.projects-page {
+  margin: 0 0 1rem;
+  padding: 0.8rem;
+  border: 1px solid rgba(255,255,255,0.08);
+  background: rgba(0,0,0,0.25);
+}
+
+.projects-page-head, .projects-stats, .projects-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.75rem;
+  align-items: center;
+  justify-content: space-between;
+}
+
+.projects-stats div {
+  display: flex;
+  flex-direction: column;
+  min-width: 120px;
+}
+
+.projects-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(220px, 1fr));
+  gap: 0.75rem;
+  margin-top: 0.8rem;
+}
+
+.project-card {
+  background: rgba(255,255,255,0.03);
+  border: 1px solid rgba(255,255,255,0.08);
+}
+
+.project-card img, .project-thumb-fallback {
+  width: 100%;
+  height: 120px;
+  object-fit: cover;
+  background: #111;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.project-card-body {
+  padding: 0.55rem;
+}
+
+.project-card-body h3 {
+  margin: 0 0 0.25rem;
+  font-size: 0.9rem;
+}
+
+.project-scores {
+  display: flex;
+  gap: 0.3rem;
+  margin: 0.35rem 0;
+}
+
+.project-scores span {
+  background: rgba(56, 189, 248, 0.15);
+  border-radius: 4px;
+  padding: 0.1rem 0.35rem;
+  font-size: 0.75rem;
+}
+
+@keyframes capFade {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
+@keyframes capZoom {
+  from { transform: scale(0.6); }
+  to { transform: scale(1); }
+}
+@keyframes capBlur {
+  from { filter: blur(6px); }
+  to { filter: blur(0); }
+}
+@keyframes capSlideUp {
+  from { transform: translateY(10px); }
+  to { transform: translateY(0); }
+}
+@keyframes capSlideDown {
+  from { transform: translateY(-10px); }
+  to { transform: translateY(0); }
+}
+

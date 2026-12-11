@@ -2,6 +2,7 @@ import { useState, useEffect, useRef, useCallback } from 'react';
 import { requestWakeLock, releaseWakeLock, isMobileDevice } from '../utils/deviceUtils';
 import { hasStoredCookies, getStoredCookies } from '../utils/cookieUtils';
 import { buildCaptionChunksForClip } from '../services/captionUtils';
+import { needsServerStudio } from '../services/studioFeatures';
 import { renderClipWebCodecs, isWebCodecsGpuSupported } from '../services/webcodecsRenderer';
 import { renderClipClientSide, triggerBrowserDownload } from '../services/clientRenderer';
 import type { RenderSettings, BatchRenderProgress, SourcePrepProgress, AnalyzeResponse } from '../types';
@@ -141,7 +142,7 @@ export function useBatchRender({
 
     setIsLaunchingRender(true);
 
-    const isClientMode = !isMobileDevice() && (
+    const isClientMode = !needsServerStudio(settings) && !isMobileDevice() && (
       settings.renderEngine === 'client' ||
       settings.hardwareAccel === 'browser_wasm' ||
       settings.hardwareAccel === 'client_gpu' ||
@@ -838,6 +839,21 @@ export function useBatchRender({
             // Multi-Segment Merged Highlight Video
             render_mode: settings.renderMode || 'separate',
             compilation_title: settings.compilationTitle || null,
+            clip_layout: settings.clipLayout || 'auto',
+            facecam_portion: settings.facecamPortion ?? null,
+            facecam_box: settings.facecamBox || null,
+            facecam_corner: settings.facecamCorner || 'top_right',
+            caption_animation: settings.captionAnimation || 'pop',
+            caption_effect: settings.captionEffect || 'classic',
+            caption_text_color: settings.captionTextColor || null,
+            caption_active_color: settings.captionActiveColor || null,
+            caption_single_color: Boolean(settings.captionSingleColor),
+            caption_language: settings.captionLanguage || 'original',
+            sfx_mode: settings.sfxMode || 'off',
+            sfx_cues: settings.sfxCues || [],
+            gemini_api_key: (() => {
+              try { return localStorage.getItem('cheat_clip_gemini_api_key') || ''; } catch { return ''; }
+            })(),
           },
           transcript: result.transcript,
         }),

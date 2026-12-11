@@ -68,6 +68,22 @@ class RenderSettingsModel(BaseModel):
     # Multi-Segment Merged Highlight Video
     render_mode: Optional[str] = "separate"  # "separate" | "merged"
     compilation_title: Optional[str] = None
+    # Layouts. "auto" keeps the existing crop. See backend/video/layouts.py.
+    clip_layout: Optional[str] = "auto"
+    facecam_portion: Optional[float] = None
+    facecam_box: Optional[Dict[str, Any]] = None
+    facecam_corner: Optional[str] = "top_right"
+    # Caption motion. Defaults match the previous pop + preset outline.
+    caption_animation: Optional[str] = "pop"
+    caption_effect: Optional[str] = "classic"
+    caption_text_color: Optional[str] = None
+    caption_active_color: Optional[str] = None
+    caption_single_color: Optional[bool] = False
+    caption_language: Optional[str] = "original"
+    # Extra sound effects. Empty keeps the old single hook upload only.
+    sfx_mode: Optional[str] = "off"
+    sfx_cues: Optional[List[Dict[str, Any]]] = None
+    gemini_api_key: Optional[str] = None
 
     @model_validator(mode="after")
     def _clamp_burned_caption(self):

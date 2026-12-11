@@ -1,5 +1,7 @@
 from typing import List, Optional, Dict, Any
-from pydantic import BaseModel
+from pydantic import BaseModel, model_validator
+
+from backend.video.burned_caption import normalize_burned_caption
 
 class RenderSettingsModel(BaseModel):
     aspect_ratio: str = "9:16"
@@ -56,9 +58,32 @@ class RenderSettingsModel(BaseModel):
     watermark_x: Optional[float] = 90.0
     watermark_y: Optional[float] = 8.0
     hardware_accel: Optional[str] = "auto"
+    # Hide captions already burned into the source picture.
+    # mode: off | blur | cover | zoom
+    burned_caption_mode: Optional[str] = "off"
+    burned_caption_y_percent: Optional[float] = 70.0
+    burned_caption_height_percent: Optional[float] = 18.0
+    burned_caption_full_width: Optional[bool] = True
+    burned_caption_width_percent: Optional[float] = 100.0
     # Multi-Segment Merged Highlight Video
     render_mode: Optional[str] = "separate"  # "separate" | "merged"
     compilation_title: Optional[str] = None
+
+    @model_validator(mode="after")
+    def _clamp_burned_caption(self):
+        spec = normalize_burned_caption(
+            self.burned_caption_mode,
+            self.burned_caption_y_percent,
+            self.burned_caption_height_percent,
+            self.burned_caption_full_width,
+            self.burned_caption_width_percent,
+        )
+        self.burned_caption_mode = spec["mode"]
+        self.burned_caption_y_percent = spec["y_percent"]
+        self.burned_caption_height_percent = spec["height_percent"]
+        self.burned_caption_full_width = spec["full_width"]
+        self.burned_caption_width_percent = spec["width_percent"]
+        return self
 
 class RenderBatchRequest(BaseModel):
     video_url: str

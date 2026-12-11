@@ -171,6 +171,12 @@ export interface RenderSettings {
   watermarkY?: number; // 0 to 100%
   // Hardware Acceleration / Video Encoder
   hardwareAccel?: HardwareAccelOption;
+  // Hide captions already burned into the source picture.
+  burnedCaptionMode?: 'off' | 'blur' | 'cover' | 'zoom';
+  burnedCaptionYPercent?: number;
+  burnedCaptionHeightPercent?: number;
+  burnedCaptionFullWidth?: boolean;
+  burnedCaptionWidthPercent?: number;
   // Multi-Segment Merged Highlight Video
   renderMode?: 'separate' | 'merged';
   compilationTitle?: string;

@@ -24,6 +24,11 @@ def build_ffmpeg_filtergraph(
     title_y_percent: Optional[float] = None,
     crop_x_percent: Optional[float] = None,
     face_track: Optional[Dict[str, Any]] = None,
+    burned_caption_mode: str = "off",
+    burned_caption_y_percent: float = 70.0,
+    burned_caption_height_percent: float = 18.0,
+    burned_caption_full_width: bool = True,
+    burned_caption_width_percent: float = 100.0,
 ) -> Tuple[str, str]:
     """
     Constructs the FFmpeg -filter_complex chain with proper aspect ratio center-cropping.
@@ -372,6 +377,21 @@ def build_ffmpeg_filtergraph(
                 f"[v_pts]{crop_169},pad=1080:1920:0:656:black[layout_base]"
             )
         current_v = "[layout_base]"
+
+    # Hide captions already burned into the source. This runs on the finished
+    # canvas (after crop/scale) and before ASS, so the app's own subtitles
+    # are drawn on top of the mask. The rectangle is the same one the preview uses.
+    from backend.video.burned_caption import append_burned_caption
+    current_v = append_burned_caption(
+        filters,
+        current_v,
+        aspect_ratio,
+        mode=burned_caption_mode,
+        y_percent=burned_caption_y_percent,
+        height_percent=burned_caption_height_percent,
+        full_width=burned_caption_full_width,
+        width_percent=burned_caption_width_percent,
+    )
 
     # 2. Subtitles & Title Burning via libass (.ass)
     # (If ass_subtitles_path is provided, it contains BOTH the title and subtitles rendered with exact matching fonts)

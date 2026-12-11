@@ -1,5 +1,6 @@
 import { FFmpeg } from '@ffmpeg/ffmpeg';
 import { fetchFile, toBlobURL } from '@ffmpeg/util';
+import { appendBurnedCaptionFilter, normalizeBurnedCaption, type BurnedCaptionMode } from './burnedCaption';
 
 let ffmpegInstance: FFmpeg | null = null;
 let isLoaded = false;
@@ -18,6 +19,11 @@ export interface ClientRenderOptions {
   facecamPosition?: string;
   faceBox?: { found?: boolean; cx: number; cy: number; w?: number; h?: number };
   cropXPercent?: number;
+  burnedCaptionMode?: BurnedCaptionMode;
+  burnedCaptionYPercent?: number;
+  burnedCaptionHeightPercent?: number;
+  burnedCaptionFullWidth?: boolean;
+  burnedCaptionWidthPercent?: number;
   fileName?: string;
   onProgress?: (percent: number, stage: string) => void;
 }
@@ -89,6 +95,11 @@ export async function renderClipClientSide(options: ClientRenderOptions): Promis
     facecamPosition = 'auto',
     faceBox,
     cropXPercent,
+    burnedCaptionMode,
+    burnedCaptionYPercent,
+    burnedCaptionHeightPercent,
+    burnedCaptionFullWidth,
+    burnedCaptionWidthPercent,
     onProgress
   } = options;
 
@@ -257,6 +268,19 @@ export async function renderClipClientSide(options: ClientRenderOptions): Promis
       filterStr = `[0:v]scale=1080:608:force_original_aspect_ratio=decrease[fg];[fg]pad=1080:1920:0:656:black[v]`;
     }
   }
+
+  filterStr = appendBurnedCaptionFilter(
+    filterStr,
+    targetWidth,
+    targetHeight,
+    normalizeBurnedCaption({
+      mode: burnedCaptionMode,
+      yPercent: burnedCaptionYPercent,
+      heightPercent: burnedCaptionHeightPercent,
+      fullWidth: burnedCaptionFullWidth,
+      widthPercent: burnedCaptionWidthPercent,
+    }),
+  );
 
   const outputName = 'output.mp4';
   const ffmpegArgs: string[] = ['-i', 'input.mp4'];

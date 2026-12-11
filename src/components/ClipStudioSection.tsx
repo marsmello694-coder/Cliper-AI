@@ -291,6 +291,11 @@ export interface StudioPreferences {
   fileNameSuffix?: string;
   titlePrefix?: string;
   titleSuffix?: string;
+  burnedCaptionMode?: 'off' | 'blur' | 'cover' | 'zoom';
+  burnedCaptionYPercent?: number;
+  burnedCaptionHeightPercent?: number;
+  burnedCaptionFullWidth?: boolean;
+  burnedCaptionWidthPercent?: number;
 }
 
 /**
@@ -363,6 +368,11 @@ export const DEFAULT_STUDIO_PREFS: Required<StudioPreferences> = {
   fileNameSuffix: '',
   titlePrefix: '',
   titleSuffix: '',
+  burnedCaptionMode: 'off',
+  burnedCaptionYPercent: 70,
+  burnedCaptionHeightPercent: 18,
+  burnedCaptionFullWidth: true,
+  burnedCaptionWidthPercent: 100,
 };
 
 function getSavedStudioPreferences(): Partial<StudioPreferences> {
@@ -477,6 +487,11 @@ export const ClipStudioSection: React.FC<ClipStudioSectionProps> = ({
   const [subtitleSource, setSubtitleSource] = useState<'whisper' | 'captions'>(() => getSavedStudioPreferences().subtitleSource ?? DEFAULT_STUDIO_PREFS.subtitleSource ?? 'whisper');
   const [subtitlePositionMode, setSubtitlePositionMode] = useState<SubtitlePositionMode>(() => getSavedStudioPreferences().subtitlePositionMode ?? DEFAULT_STUDIO_PREFS.subtitlePositionMode);
   const [subtitleCenterYPercent, setSubtitleCenterYPercent] = useState<number>(() => getSavedStudioPreferences().subtitleCenterYPercent ?? DEFAULT_STUDIO_PREFS.subtitleCenterYPercent);
+  const [burnedCaptionMode, setBurnedCaptionMode] = useState<'off' | 'blur' | 'cover' | 'zoom'>(() => getSavedStudioPreferences().burnedCaptionMode ?? DEFAULT_STUDIO_PREFS.burnedCaptionMode);
+  const [burnedCaptionYPercent, setBurnedCaptionYPercent] = useState<number>(() => getSavedStudioPreferences().burnedCaptionYPercent ?? DEFAULT_STUDIO_PREFS.burnedCaptionYPercent);
+  const [burnedCaptionHeightPercent, setBurnedCaptionHeightPercent] = useState<number>(() => getSavedStudioPreferences().burnedCaptionHeightPercent ?? DEFAULT_STUDIO_PREFS.burnedCaptionHeightPercent);
+  const [burnedCaptionFullWidth, setBurnedCaptionFullWidth] = useState<boolean>(() => getSavedStudioPreferences().burnedCaptionFullWidth ?? DEFAULT_STUDIO_PREFS.burnedCaptionFullWidth);
+  const [burnedCaptionWidthPercent, setBurnedCaptionWidthPercent] = useState<number>(() => getSavedStudioPreferences().burnedCaptionWidthPercent ?? DEFAULT_STUDIO_PREFS.burnedCaptionWidthPercent);
   const [isCustomTitleY, setIsCustomTitleY] = useState<boolean>(() => getSavedStudioPreferences().isCustomTitleY ?? DEFAULT_STUDIO_PREFS.isCustomTitleY);
   const [titleDuration, setTitleDuration] = useState<TitleDurationOption>(() => getSavedStudioPreferences().titleDuration ?? DEFAULT_STUDIO_PREFS.titleDuration);
   const [isClearingTemp, setIsClearingTemp] = useState<boolean>(false);
@@ -1861,6 +1876,11 @@ export const ClipStudioSection: React.FC<ClipStudioSectionProps> = ({
       fileNameSuffix,
       titlePrefix,
       titleSuffix,
+      burnedCaptionMode,
+      burnedCaptionYPercent,
+      burnedCaptionHeightPercent,
+      burnedCaptionFullWidth,
+      burnedCaptionWidthPercent,
     };
     try {
       localStorage.setItem(STUDIO_PREFS_KEY, JSON.stringify(prefs));
@@ -1900,6 +1920,11 @@ export const ClipStudioSection: React.FC<ClipStudioSectionProps> = ({
     fileNameSuffix,
     titlePrefix,
     titleSuffix,
+    burnedCaptionMode,
+    burnedCaptionYPercent,
+    burnedCaptionHeightPercent,
+    burnedCaptionFullWidth,
+    burnedCaptionWidthPercent,
   ]);
 
   const handleResetToDefaults = () => {
@@ -1939,6 +1964,11 @@ export const ClipStudioSection: React.FC<ClipStudioSectionProps> = ({
     setFileNameSuffix(DEFAULT_STUDIO_PREFS.fileNameSuffix);
     setTitlePrefix(DEFAULT_STUDIO_PREFS.titlePrefix);
     setTitleSuffix(DEFAULT_STUDIO_PREFS.titleSuffix);
+    setBurnedCaptionMode(DEFAULT_STUDIO_PREFS.burnedCaptionMode);
+    setBurnedCaptionYPercent(DEFAULT_STUDIO_PREFS.burnedCaptionYPercent);
+    setBurnedCaptionHeightPercent(DEFAULT_STUDIO_PREFS.burnedCaptionHeightPercent);
+    setBurnedCaptionFullWidth(DEFAULT_STUDIO_PREFS.burnedCaptionFullWidth);
+    setBurnedCaptionWidthPercent(DEFAULT_STUDIO_PREFS.burnedCaptionWidthPercent);
     handleResetTitlePosition();
     handleResetSubtitlePosition();
     try {
@@ -1998,6 +2028,11 @@ export const ClipStudioSection: React.FC<ClipStudioSectionProps> = ({
       subtitleOffsetSeconds,
       subtitlePositionMode,
       subtitleCenterYPercent: safeSubCenterY,
+      burnedCaptionMode,
+      burnedCaptionYPercent,
+      burnedCaptionHeightPercent,
+      burnedCaptionFullWidth,
+      burnedCaptionWidthPercent,
       selectedClips: enrichedSelectedClips,
       // Background Music
       bgmEnabled: !!bgmFilePath,
@@ -3550,6 +3585,96 @@ export const ClipStudioSection: React.FC<ClipStudioSectionProps> = ({
             )}
           </div>
 
+          {/* Hide captions already burned into the source picture */}
+          <div className="studio-card-group group-burned-captions">
+            <div className="group-header">
+              <span className="group-title">{t.studio.burnedCaptionTitle}</span>
+            </div>
+            <p style={{ margin: '0 0 0.7rem 0', fontSize: '0.75rem', color: 'var(--text-muted)', lineHeight: 1.45 }}>
+              {t.studio.burnedCaptionHint}
+            </p>
+            <div className="title-inputs-row" style={{ alignItems: 'center', justifyContent: 'space-between', marginBottom: '0.7rem' }}>
+              <span style={{ fontSize: '0.82rem', fontWeight: 600, color: 'var(--text-secondary)' }}>
+                {t.studio.burnedCaptionMode}
+              </span>
+              <select
+                className="studio-select"
+                value={burnedCaptionMode}
+                onChange={(e) => setBurnedCaptionMode(e.target.value as 'off' | 'blur' | 'cover' | 'zoom')}
+                style={{ minWidth: '150px' }}
+              >
+                <option value="off">{t.studio.burnedCaptionOff}</option>
+                <option value="blur">{t.studio.burnedCaptionBlur}</option>
+                <option value="cover">{t.studio.burnedCaptionCover}</option>
+                <option value="zoom">{t.studio.burnedCaptionZoom}</option>
+              </select>
+            </div>
+            {burnedCaptionMode !== 'off' && (
+              <div style={{ display: 'flex', flexDirection: 'column', gap: '0.55rem' }}>
+                <label style={{ fontSize: '0.75rem', color: 'var(--text-secondary)' }}>
+                  {t.studio.burnedCaptionY}: {Math.round(burnedCaptionYPercent)}%
+                  <input
+                    type="range"
+                    min={0}
+                    max={90}
+                    step={1}
+                    value={burnedCaptionYPercent}
+                    onChange={(e) => {
+                      const next = Number(e.target.value);
+                      setBurnedCaptionYPercent(next);
+                      if (next + burnedCaptionHeightPercent > 100) {
+                        setBurnedCaptionHeightPercent(Math.max(4, 100 - next));
+                      }
+                    }}
+                    style={{ width: '100%' }}
+                  />
+                </label>
+                {burnedCaptionMode !== 'zoom' && (
+                  <label style={{ fontSize: '0.75rem', color: 'var(--text-secondary)' }}>
+                    {t.studio.burnedCaptionHeight}: {Math.round(burnedCaptionHeightPercent)}%
+                    <input
+                      type="range"
+                      min={4}
+                      max={40}
+                      step={1}
+                      value={burnedCaptionHeightPercent}
+                      onChange={(e) => {
+                        const next = Number(e.target.value);
+                        const room = Math.max(4, 100 - burnedCaptionYPercent);
+                        setBurnedCaptionHeightPercent(Math.min(next, room));
+                      }}
+                      style={{ width: '100%' }}
+                    />
+                  </label>
+                )}
+                {burnedCaptionMode !== 'zoom' && (
+                  <label style={{ display: 'flex', alignItems: 'center', gap: '0.45rem', fontSize: '0.78rem', color: 'var(--text-secondary)' }}>
+                    <input
+                      type="checkbox"
+                      checked={burnedCaptionFullWidth}
+                      onChange={(e) => setBurnedCaptionFullWidth(e.target.checked)}
+                    />
+                    {t.studio.burnedCaptionFullWidth}
+                  </label>
+                )}
+                {burnedCaptionMode !== 'zoom' && !burnedCaptionFullWidth && (
+                  <label style={{ fontSize: '0.75rem', color: 'var(--text-secondary)' }}>
+                    {t.studio.burnedCaptionWidth}: {Math.round(burnedCaptionWidthPercent)}%
+                    <input
+                      type="range"
+                      min={20}
+                      max={100}
+                      step={1}
+                      value={burnedCaptionWidthPercent}
+                      onChange={(e) => setBurnedCaptionWidthPercent(Number(e.target.value))}
+                      style={{ width: '100%' }}
+                    />
+                  </label>
+                )}
+              </div>
+            )}
+          </div>
+
           {/* 6. Background Music (BGM) */}
           <div className="studio-card-group group-bgm">
             <div className="group-header" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
@@ -4735,12 +4860,16 @@ export const ClipStudioSection: React.FC<ClipStudioSectionProps> = ({
             <div
               ref={phoneContainerRef}
               className={`phone-wireframe-container real-preview-container ${isLandscape ? 'is-landscape' : ''}`}
-              style={{ width: `${phoneWidth}px`, height: `${phoneHeight}px` }}
+              style={{ width: `${phoneWidth}px`, height: `${phoneHeight}px`, overflow: 'hidden', position: 'relative' }}
             >
               {/* Background Backdrop (Black or Ambient Blurred) */}
               <div
                 className="real-frame-bg-layer"
-                style={{ backgroundColor: '#000000' }}
+                style={{
+                  backgroundColor: '#000000',
+                  transform: burnedCaptionMode === 'zoom' ? `scale(${100 / Math.max(45, burnedCaptionYPercent)})` : undefined,
+                  transformOrigin: 'top center',
+                }}
               >
                 {backgroundStyle === 'blurred' && aspectRatio !== '9:16' && aspectRatio !== '16:9_landscape' && (
                   <div className="ambient-blur-backdrop" style={{ overflow: 'hidden' }}>
@@ -4940,6 +5069,30 @@ export const ClipStudioSection: React.FC<ClipStudioSectionProps> = ({
                     </div>
                   </div>
                 </div>
+
+                {(burnedCaptionMode === 'blur' || burnedCaptionMode === 'cover') && (
+                  <div
+                    aria-hidden="true"
+                    style={{
+                      position: 'absolute',
+                      left: `${burnedCaptionFullWidth ? 0 : (100 - burnedCaptionWidthPercent) / 2}%`,
+                      top: `${burnedCaptionYPercent}%`,
+                      width: `${burnedCaptionFullWidth ? 100 : burnedCaptionWidthPercent}%`,
+                      height: `${burnedCaptionHeightPercent}%`,
+                      zIndex: 20,
+                      pointerEvents: 'none',
+                      ...(burnedCaptionMode === 'blur'
+                        ? {
+                            backdropFilter: 'blur(14px)',
+                            WebkitBackdropFilter: 'blur(14px)',
+                            background: 'rgba(0,0,0,0.18)',
+                          }
+                        : {
+                            background: 'rgba(0,0,0,0.92)',
+                          }),
+                    }}
+                  />
+                )}
 
                 {/* Title Overlay with Real-time Up/Down/Left/Right Position, Duration & Scaled Font */}
                 {isTitleVisible && (() => {

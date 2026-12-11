@@ -3572,6 +3572,11 @@ def build_ffmpeg_filtergraph(
     title_y_percent: Optional[float] = None,
     crop_x_percent: Optional[float] = None,
     face_track: Optional[Dict[str, Any]] = None,
+    burned_caption_mode: str = "off",
+    burned_caption_y_percent: float = 70.0,
+    burned_caption_height_percent: float = 18.0,
+    burned_caption_full_width: bool = True,
+    burned_caption_width_percent: float = 100.0,
 ) -> Tuple[str, str]:
     """
     Constructs the FFmpeg -filter_complex chain with proper aspect ratio center-cropping.
@@ -3590,6 +3595,11 @@ def build_ffmpeg_filtergraph(
         title_y_percent=title_y_percent,
         crop_x_percent=crop_x_percent,
         face_track=face_track,
+        burned_caption_mode=burned_caption_mode,
+        burned_caption_y_percent=burned_caption_y_percent,
+        burned_caption_height_percent=burned_caption_height_percent,
+        burned_caption_full_width=burned_caption_full_width,
+        burned_caption_width_percent=burned_caption_width_percent,
     )
 
 
@@ -3772,6 +3782,11 @@ def render_clip_to_mp4(
     title_y_percent: Optional[float] = None,
     crop_x_percent: Optional[float] = None,
     title_x_percent: Optional[float] = 50.0,
+    burned_caption_mode: str = "off",
+    burned_caption_y_percent: float = 70.0,
+    burned_caption_height_percent: float = 18.0,
+    burned_caption_full_width: bool = True,
+    burned_caption_width_percent: float = 100.0,
     progress_callback: Optional[Callable[[float], None]] = None,
     on_process_spawned: Optional[Callable[[subprocess.Popen], None]] = None,
     source_offset: float = 0.0,
@@ -3848,6 +3863,11 @@ def render_clip_to_mp4(
         title_y_percent=title_y_percent,
         crop_x_percent=crop_x_percent,
         face_track=face_track,
+        burned_caption_mode=burned_caption_mode,
+        burned_caption_y_percent=burned_caption_y_percent,
+        burned_caption_height_percent=burned_caption_height_percent,
+        burned_caption_full_width=burned_caption_full_width,
+        burned_caption_width_percent=burned_caption_width_percent,
     )
 
     filter_chains = [filter_complex]

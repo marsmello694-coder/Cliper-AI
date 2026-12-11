@@ -512,6 +512,11 @@ async def render_single_batch_clip(
             title_y_percent=settings.title_y_percent,
             crop_x_percent=getattr(settings, "crop_x_percent", None),
             title_x_percent=getattr(settings, "title_x_percent", 50.0),
+            burned_caption_mode=getattr(settings, "burned_caption_mode", "off") or "off",
+            burned_caption_y_percent=float(getattr(settings, "burned_caption_y_percent", 70.0) or 70.0),
+            burned_caption_height_percent=float(getattr(settings, "burned_caption_height_percent", 18.0) or 18.0),
+            burned_caption_full_width=bool(getattr(settings, "burned_caption_full_width", True)),
+            burned_caption_width_percent=float(getattr(settings, "burned_caption_width_percent", 100.0) or 100.0),
             progress_callback=_on_single_clip_progress,
             on_process_spawned=lambda p: register_batch_process(batch_id, p),
             source_offset=trim_start,
@@ -906,6 +911,11 @@ async def render_merged_batch_clips(
             title_y_percent=settings.title_y_percent,
             crop_x_percent=getattr(settings, "crop_x_percent", None),
             title_x_percent=getattr(settings, "title_x_percent", 50.0),
+            burned_caption_mode=getattr(settings, "burned_caption_mode", "off") or "off",
+            burned_caption_y_percent=float(getattr(settings, "burned_caption_y_percent", 70.0) or 70.0),
+            burned_caption_height_percent=float(getattr(settings, "burned_caption_height_percent", 18.0) or 18.0),
+            burned_caption_full_width=bool(getattr(settings, "burned_caption_full_width", True)),
+            burned_caption_width_percent=float(getattr(settings, "burned_caption_width_percent", 100.0) or 100.0),
             progress_callback=_on_compilation_progress,
             on_process_spawned=lambda p: register_batch_process(batch_id, p)
         )

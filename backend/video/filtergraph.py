@@ -29,6 +29,10 @@ def build_ffmpeg_filtergraph(
     burned_caption_height_percent: float = 18.0,
     burned_caption_full_width: bool = True,
     burned_caption_width_percent: float = 100.0,
+    clip_layout: str = "auto",
+    facecam_portion: Optional[float] = None,
+    facecam_box: Optional[Dict[str, Any]] = None,
+    facecam_corner: str = "top_right",
 ) -> Tuple[str, str]:
     """
     Constructs the FFmpeg -filter_complex chain with proper aspect ratio center-cropping.
@@ -54,6 +58,21 @@ def build_ffmpeg_filtergraph(
         cx_term = dynamic_cx if dynamic_cx is not None else f"{static_cx:.3f}"
         return f"max(0,min(iw-{crop_w},iw*{cx_term}-{crop_w}/2))"
 
+    from backend.video.layouts import try_layout_chain
+    layout_chain = try_layout_chain(
+        aspect_ratio=aspect_ratio,
+        background_style=background_style,
+        layout=clip_layout,
+        face_cx=face_cx,
+        face_cy=face_cy,
+        face_box=face_box,
+        face_track=face_track,
+        crop_x_percent=crop_x_percent,
+        facecam_portion=facecam_portion,
+        facecam_box=facecam_box,
+        facecam_corner=facecam_corner or "top_right",
+    )
+
     # Webcam size for streamer layouts: a detected stationary facecam sets the crop size.
     cam_frac_split, cam_frac_pip, cam_min_px = 0.38, 0.35, 280
     if face_box and face_box.get("facecam") and float(face_box.get("h", 0) or 0) > 0:
@@ -65,7 +84,13 @@ def build_ffmpeg_filtergraph(
     use_dual = streamer_preset == "dual_face" and bool(dual) and (aspect_ratio or "9:16").strip().lower() == "9:16"
 
     # 1. Base Layout & Scaling
-    if streamer_preset == "split_top_cam":
+    # New layouts and native ratios (4:5, 1:1 file) build their own canvas.
+    # Anything else, including the default auto 9:16 crop, stays on the branches below.
+    if layout_chain:
+        filters.append(layout_chain)
+        current_v = "[layout_base]"
+
+    elif streamer_preset == "split_top_cam":
         if aspect_ratio == "16:9":
             # 16:9 split: top cam 1080x608 (16:9) tightly cropped around face, bottom feed 1080x608 (16:9)
             cam_h = f"min(ih, max({min(cam_min_px, 240)}, ih*{cam_frac_split:.3f}))"

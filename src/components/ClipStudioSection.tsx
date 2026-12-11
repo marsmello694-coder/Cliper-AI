@@ -42,7 +42,17 @@ import type {
   HardwareAccelInfo,
   FontItem,
   TranscriptLine,
+  ClipLayout,
+  CaptionAnimation,
+  CaptionEffect,
+  FacecamBox,
+  FacecamCorner,
+  SfxCue,
 } from '../types';
+import { LayoutPreview, StudioExtras } from './studio/StudioExtras';
+import { SecondStrip } from './studio/SecondStrip';
+import { captionLookIsCustom, captionWordStyle } from '../services/captionLook';
+import { autoSfxCues } from '../services/studioFeatures';
 import { getFontWeightForFamily, getFontFamilyWithFallback, wrapTitleSmart } from '../services/captionUtils';
 
 interface CaptionWord {
@@ -296,6 +306,16 @@ export interface StudioPreferences {
   burnedCaptionHeightPercent?: number;
   burnedCaptionFullWidth?: boolean;
   burnedCaptionWidthPercent?: number;
+  clipLayout?: ClipLayout;
+  facecamPortion?: number;
+  facecamCorner?: FacecamCorner;
+  captionAnimation?: CaptionAnimation;
+  captionEffect?: CaptionEffect;
+  captionTextColor?: string;
+  captionActiveColor?: string;
+  captionSingleColor?: boolean;
+  captionLanguage?: 'original' | 'en';
+  sfxMode?: 'off' | 'auto' | 'manual';
 }
 
 /**
@@ -373,6 +393,16 @@ export const DEFAULT_STUDIO_PREFS: Required<StudioPreferences> = {
   burnedCaptionHeightPercent: 18,
   burnedCaptionFullWidth: true,
   burnedCaptionWidthPercent: 100,
+  clipLayout: 'auto',
+  facecamPortion: 0.3,
+  facecamCorner: 'top_right',
+  captionAnimation: 'pop',
+  captionEffect: 'classic',
+  captionTextColor: '',
+  captionActiveColor: '',
+  captionSingleColor: false,
+  captionLanguage: 'original',
+  sfxMode: 'off',
 };
 
 function getSavedStudioPreferences(): Partial<StudioPreferences> {
@@ -492,6 +522,19 @@ export const ClipStudioSection: React.FC<ClipStudioSectionProps> = ({
   const [burnedCaptionHeightPercent, setBurnedCaptionHeightPercent] = useState<number>(() => getSavedStudioPreferences().burnedCaptionHeightPercent ?? DEFAULT_STUDIO_PREFS.burnedCaptionHeightPercent);
   const [burnedCaptionFullWidth, setBurnedCaptionFullWidth] = useState<boolean>(() => getSavedStudioPreferences().burnedCaptionFullWidth ?? DEFAULT_STUDIO_PREFS.burnedCaptionFullWidth);
   const [burnedCaptionWidthPercent, setBurnedCaptionWidthPercent] = useState<number>(() => getSavedStudioPreferences().burnedCaptionWidthPercent ?? DEFAULT_STUDIO_PREFS.burnedCaptionWidthPercent);
+  const [clipLayout, setClipLayout] = useState<ClipLayout>(() => getSavedStudioPreferences().clipLayout ?? 'auto');
+  const [facecamPortion, setFacecamPortion] = useState<number>(() => getSavedStudioPreferences().facecamPortion ?? 0.3);
+  const [facecamBox, setFacecamBox] = useState<FacecamBox | null>(null);
+  const [facecamCorner, setFacecamCorner] = useState<FacecamCorner>(() => getSavedStudioPreferences().facecamCorner ?? 'top_right');
+  const [captionAnimation, setCaptionAnimation] = useState<CaptionAnimation>(() => getSavedStudioPreferences().captionAnimation ?? 'pop');
+  const [captionEffect, setCaptionEffect] = useState<CaptionEffect>(() => getSavedStudioPreferences().captionEffect ?? 'classic');
+  const [captionTextColor, setCaptionTextColor] = useState<string>(() => getSavedStudioPreferences().captionTextColor ?? '');
+  const [captionActiveColor, setCaptionActiveColor] = useState<string>(() => getSavedStudioPreferences().captionActiveColor ?? '');
+  const [captionSingleColor, setCaptionSingleColor] = useState<boolean>(() => getSavedStudioPreferences().captionSingleColor ?? false);
+  const [captionLanguage, setCaptionLanguage] = useState<'original' | 'en'>(() => getSavedStudioPreferences().captionLanguage ?? 'original');
+  const [sfxMode, setSfxMode] = useState<'off' | 'auto' | 'manual'>(() => getSavedStudioPreferences().sfxMode ?? 'off');
+  const [sfxCues, setSfxCues] = useState<SfxCue[]>([]);
+  const [translatedWordMap, setTranslatedWordMap] = useState<Record<string, string>>({});
   const [isCustomTitleY, setIsCustomTitleY] = useState<boolean>(() => getSavedStudioPreferences().isCustomTitleY ?? DEFAULT_STUDIO_PREFS.isCustomTitleY);
   const [titleDuration, setTitleDuration] = useState<TitleDurationOption>(() => getSavedStudioPreferences().titleDuration ?? DEFAULT_STUDIO_PREFS.titleDuration);
   const [isClearingTemp, setIsClearingTemp] = useState<boolean>(false);
@@ -829,6 +872,60 @@ export const ClipStudioSection: React.FC<ClipStudioSectionProps> = ({
 
     return chunks;
   }, [transcript, currentPreviewClip]);
+
+  useEffect(() => {
+    if (captionLanguage !== 'en' || captionChunks.length === 0) {
+      setTranslatedWordMap({});
+      return;
+    }
+    const words = captionChunks.flatMap((chunk) => chunk.words.map((word) => ({
+      word: word.text,
+      start: word.start,
+      end: word.end,
+    })));
+    let cancel = false;
+    const apiKey = (() => {
+      try { return localStorage.getItem('cheat_clip_gemini_api_key') || ''; } catch { return ''; }
+    })();
+    fetch('/api/translate-captions', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ words, api_key: apiKey }),
+    })
+      .then((res) => (res.ok ? res.json() : null))
+      .then((data) => {
+        if (cancel || !data?.words || data.words.length !== words.length) return;
+        const map: Record<string, string> = {};
+        data.words.forEach((item: { word?: string }, index: number) => {
+          const source = words[index];
+          if (source && item?.word) map[`${source.start}|${source.word}`] = item.word;
+        });
+        setTranslatedWordMap(map);
+      })
+      .catch(() => {
+        if (!cancel) setTranslatedWordMap({});
+      });
+    return () => { cancel = true; };
+  }, [captionLanguage, captionChunks]);
+
+  const playedSfxRef = useRef<Set<string>>(new Set());
+  useEffect(() => {
+    playedSfxRef.current = new Set();
+  }, [clipStart, sfxMode, sfxCues]);
+  useEffect(() => {
+    if (sfxMode === 'off' || !isPlaying) return;
+    const list = sfxMode === 'auto' ? autoSfxCues(Math.max(0, clipEnd - clipStart)) : sfxCues;
+    const at = currentTime - clipStart;
+    list.forEach((cue) => {
+      const key = `${cue.id}-${cue.time}`;
+      if (at >= cue.time && at < cue.time + 0.3 && !playedSfxRef.current.has(key)) {
+        playedSfxRef.current.add(key);
+        const audio = new Audio(`/api/sfx/${encodeURIComponent(cue.id)}.wav`);
+        audio.volume = Math.max(0, Math.min(1, hookSfxVolume / 100));
+        audio.play().catch(() => {});
+      }
+    });
+  }, [currentTime, isPlaying, sfxMode, sfxCues, clipStart, clipEnd, hookSfxVolume]);
 
   // Compute active chunk and word index for currentTime with user-adjustable sync offset
   const activeCaption = useMemo(() => {
@@ -1760,8 +1857,10 @@ export const ClipStudioSection: React.FC<ClipStudioSectionProps> = ({
 
   // Preview framing dimensions (adapts dynamically for True Landscape vs Vertical)
   const isLandscape = aspectRatio === '16:9_landscape';
-  const phoneWidth = 320;
-  const phoneHeight = isLandscape ? 180 : 569;
+  const isFourFive = aspectRatio === '4:5';
+  const isNativeSquare = aspectRatio === '1:1_native';
+  const phoneWidth = isFourFive ? 280 : 320;
+  const phoneHeight = isLandscape ? 180 : isFourFive ? 350 : isNativeSquare ? 320 : 569;
 
   const currentClipKey = currentPreviewClip ? `${currentPreviewClip.start_time}_${currentPreviewClip.end_time}` : '';
   const currentCustomTitle = currentClipKey ? customClipTitles[currentClipKey] : undefined;
@@ -1881,6 +1980,16 @@ export const ClipStudioSection: React.FC<ClipStudioSectionProps> = ({
       burnedCaptionHeightPercent,
       burnedCaptionFullWidth,
       burnedCaptionWidthPercent,
+      clipLayout,
+      facecamPortion,
+      facecamCorner,
+      captionAnimation,
+      captionEffect,
+      captionTextColor,
+      captionActiveColor,
+      captionSingleColor,
+      captionLanguage,
+      sfxMode,
     };
     try {
       localStorage.setItem(STUDIO_PREFS_KEY, JSON.stringify(prefs));
@@ -1925,6 +2034,16 @@ export const ClipStudioSection: React.FC<ClipStudioSectionProps> = ({
     burnedCaptionHeightPercent,
     burnedCaptionFullWidth,
     burnedCaptionWidthPercent,
+    clipLayout,
+    facecamPortion,
+    facecamCorner,
+    captionAnimation,
+    captionEffect,
+    captionTextColor,
+    captionActiveColor,
+    captionSingleColor,
+    captionLanguage,
+    sfxMode,
   ]);
 
   const handleResetToDefaults = () => {
@@ -1969,6 +2088,18 @@ export const ClipStudioSection: React.FC<ClipStudioSectionProps> = ({
     setBurnedCaptionHeightPercent(DEFAULT_STUDIO_PREFS.burnedCaptionHeightPercent);
     setBurnedCaptionFullWidth(DEFAULT_STUDIO_PREFS.burnedCaptionFullWidth);
     setBurnedCaptionWidthPercent(DEFAULT_STUDIO_PREFS.burnedCaptionWidthPercent);
+    setClipLayout('auto');
+    setFacecamPortion(0.3);
+    setFacecamBox(null);
+    setFacecamCorner('top_right');
+    setCaptionAnimation('pop');
+    setCaptionEffect('classic');
+    setCaptionTextColor('');
+    setCaptionActiveColor('');
+    setCaptionSingleColor(false);
+    setCaptionLanguage('original');
+    setSfxMode('off');
+    setSfxCues([]);
     handleResetTitlePosition();
     handleResetSubtitlePosition();
     try {
@@ -2033,6 +2164,18 @@ export const ClipStudioSection: React.FC<ClipStudioSectionProps> = ({
       burnedCaptionHeightPercent,
       burnedCaptionFullWidth,
       burnedCaptionWidthPercent,
+      clipLayout,
+      facecamPortion: clipLayout === 'auto' || clipLayout === 'auto_stack' || clipLayout === 'full_person' || clipLayout === 'full_frame' ? undefined : facecamPortion,
+      facecamBox: facecamBox || undefined,
+      facecamCorner,
+      captionAnimation,
+      captionEffect,
+      captionTextColor: captionTextColor || undefined,
+      captionActiveColor: captionActiveColor || undefined,
+      captionSingleColor,
+      captionLanguage,
+      sfxMode,
+      sfxCues: sfxMode === 'manual' ? sfxCues : [],
       selectedClips: enrichedSelectedClips,
       // Background Music
       bgmEnabled: !!bgmFilePath,
@@ -2231,6 +2374,50 @@ export const ClipStudioSection: React.FC<ClipStudioSectionProps> = ({
                 <span className="aspect-sub">{t.studio.ratio169LandscapeSub || 'True 1920×1080'}</span>
               </button>
             </div>
+
+            <StudioExtras
+              aspectRatio={aspectRatio}
+              onAspect={handleSelectAspectRatio}
+              clipLayout={clipLayout}
+              onLayout={setClipLayout}
+              facecamPortion={facecamPortion}
+              onPortion={setFacecamPortion}
+              facecamBox={facecamBox}
+              onBox={setFacecamBox}
+              facecamCorner={facecamCorner}
+              onCorner={setFacecamCorner}
+              frameUrl={videoId ? `/api/clip-frame?video_id=${encodeURIComponent(videoId)}&timestamp=${clipStart}&video_url=${encodeURIComponent(videoUrl || '')}` : undefined}
+              captionAnimation={captionAnimation}
+              onAnimation={setCaptionAnimation}
+              captionEffect={captionEffect}
+              onEffect={setCaptionEffect}
+              textColor={captionTextColor}
+              activeColor={captionActiveColor}
+              onTextColor={setCaptionTextColor}
+              onActiveColor={setCaptionActiveColor}
+              singleColor={captionSingleColor}
+              onSingle={setCaptionSingleColor}
+              captionLanguage={captionLanguage}
+              onLanguage={setCaptionLanguage}
+              sfxMode={sfxMode}
+              onSfxMode={setSfxMode}
+              sfxCues={sfxCues}
+              onCues={setSfxCues}
+              playhead={Math.max(0, currentTime - clipStart)}
+              clipDuration={Math.max(0.5, clipEnd - clipStart)}
+              sfxVolume={hookSfxVolume}
+              onSfxVolume={setHookSfxVolume}
+              musicVolume={bgmVolume}
+              onMusicVolume={setBgmVolume}
+              voiceVolume={originalAudioVolume}
+              onVoiceVolume={setOriginalAudioVolume}
+              onUseSoftPad={(path) => {
+                setBgmFilePath(path);
+                setBgmFileName('Musik pelan');
+                setBgmEnabled(true);
+                setBgmAudioUrl('/api/sfx/soft_pad.wav');
+              }}
+            />
 
             {/* Background Style when bars are active */}
             {aspectRatio !== '9:16' && aspectRatio !== '16:9_landscape' && (
@@ -4855,11 +5042,23 @@ export const ClipStudioSection: React.FC<ClipStudioSectionProps> = ({
               >
                 {!playerReady ? t.studio.previewLoading : isPlaying ? t.studio.previewPlaying : t.studio.previewReady}
               </span>
+              <button
+                type="button"
+                className="pill-btn"
+                onClick={() => {
+                  const node = phoneContainerRef.current;
+                  if (!node) return;
+                  if (document.fullscreenElement) document.exitFullscreen().catch(() => {});
+                  else node.requestFullscreen?.().catch(() => {});
+                }}
+              >
+                {t.studio.fullscreen}
+              </button>
             </div>
 
             <div
               ref={phoneContainerRef}
-              className={`phone-wireframe-container real-preview-container ${isLandscape ? 'is-landscape' : ''}`}
+              className={`phone-wireframe-container real-preview-container ${isLandscape ? 'is-landscape' : ''} ${isFourFive ? 'is-four-five' : ''} ${isNativeSquare ? 'is-native-square' : ''}`}
               style={{ width: `${phoneWidth}px`, height: `${phoneHeight}px`, overflow: 'hidden', position: 'relative' }}
             >
               {/* Background Backdrop (Black or Ambient Blurred) */}
@@ -4871,7 +5070,7 @@ export const ClipStudioSection: React.FC<ClipStudioSectionProps> = ({
                   transformOrigin: 'top center',
                 }}
               >
-                {backgroundStyle === 'blurred' && aspectRatio !== '9:16' && aspectRatio !== '16:9_landscape' && (
+                {backgroundStyle === 'blurred' && (clipLayout === 'full_frame' || (aspectRatio !== '9:16' && aspectRatio !== '16:9_landscape' && aspectRatio !== '4:5' && aspectRatio !== '1:1_native')) && (
                   <div className="ambient-blur-backdrop" style={{ overflow: 'hidden' }}>
                     {videoUrl && (videoUrl.endsWith('.mp4') || videoUrl.endsWith('.webm') || videoUrl.endsWith('.mov') || videoUrl.endsWith('.mkv') || videoUrl.includes('/api/video') || videoUrl.startsWith('blob:') || videoId?.startsWith('upload_') || videoId?.startsWith('gdrive_')) ? (
                       <video
@@ -4977,8 +5176,9 @@ export const ClipStudioSection: React.FC<ClipStudioSectionProps> = ({
                           style={{
                             width: '100%',
                             height: '100%',
-                            objectFit: isLandscape || aspectRatio === '16:9' ? 'contain' : 'cover',
-                            objectPosition: isLandscape ? 'center center' : `${previewCropPercent}% 50%`,
+                            objectFit: clipLayout === 'full_frame' || isLandscape || aspectRatio === '16:9' ? 'contain' : 'cover',
+                            objectPosition: isLandscape ? 'center center' : `${previewCropPercent}% ${clipLayout === 'full_person' ? '35%' : '50%'}`,
+                            transform: clipLayout === 'full_person' ? 'scale(1.35)' : undefined,
                             transition: 'object-position 0.3s ease-out'
                           }}
                           onTimeUpdate={(e) => {
@@ -5031,6 +5231,17 @@ export const ClipStudioSection: React.FC<ClipStudioSectionProps> = ({
                         >
                           <div id="studio-yt-iframe-slot"></div>
                         </div>
+                      )}
+
+                      {(clipLayout === 'gaming_pip' || clipLayout === 'gaming_split' || clipLayout === 'podcast') && videoUrl && (videoUrl.includes('/api/video') || videoUrl.startsWith('blob:') || /\.(mp4|webm|mov|mkv)(\?|$)/i.test(videoUrl)) && (
+                        <LayoutPreview
+                          layout={clipLayout}
+                          src={encodeURI(videoUrl)}
+                          time={currentTime}
+                          portion={facecamPortion}
+                          corner={facecamCorner}
+                          box={facecamBox}
+                        />
                       )}
 
                       {/* Click overlay to toggle play/pause */}
@@ -5187,7 +5398,31 @@ export const ClipStudioSection: React.FC<ClipStudioSectionProps> = ({
                             transform: 'none',
                           }),
                       zIndex: 35,
-                      pointerEvents: 'none',
+                      pointerEvents: 'auto',
+                      cursor: 'grab',
+                      touchAction: 'none',
+                    }}
+                    onPointerDown={(event) => {
+                      event.stopPropagation();
+                      event.preventDefault();
+                      const container = phoneContainerRef.current;
+                      if (!container) return;
+                      const rect = container.getBoundingClientRect();
+                      const move = (ev: PointerEvent) => {
+                        const yPct = ((ev.clientY - rect.top) / rect.height) * 100;
+                        if (subtitlePositionMode === 'center') {
+                          setSubtitleCenterYPercent(Math.max(minCenterY, Math.min(maxCenterY, yPct)));
+                        } else {
+                          const fromBottom = 100 - yPct;
+                          setSubtitleYPercent(Math.max(8, Math.min(maxSubY, fromBottom)));
+                        }
+                      };
+                      const up = () => {
+                        window.removeEventListener('pointermove', move);
+                        window.removeEventListener('pointerup', up);
+                      };
+                      window.addEventListener('pointermove', move);
+                      window.addEventListener('pointerup', up);
                     }}
                   >
                     <span
@@ -5195,7 +5430,7 @@ export const ClipStudioSection: React.FC<ClipStudioSectionProps> = ({
                       style={{
                         fontFamily: getFontFamilyWithFallback(captionFont),
                         fontSize: (() => {
-                          const scale = isLandscape ? (320 / 1920) : (320 / 1080);
+                          const scale = isLandscape ? (phoneWidth / 1920) : (phoneWidth / 1080);
                           const px = Math.round(fontSizePx * scale);
                           const minPx = 4;
                           return `${Math.max(minPx, px)}px`;
@@ -5212,11 +5447,29 @@ export const ClipStudioSection: React.FC<ClipStudioSectionProps> = ({
                           const isActive = idx === activeCaption.activeWordIndex;
                           const currentStyle = CAPTION_STYLE_CONFIG[captionStyle] || CAPTION_STYLE_CONFIG.viral_pop;
                           const color = isActive ? currentStyle.highlight : '#ffffff';
+                          const shown = translatedWordMap[`${w.start}|${w.text}`] || w.text;
+                          const customLook = captionLookIsCustom({
+                            animation: captionAnimation,
+                            effect: captionEffect,
+                            single: captionSingleColor,
+                            textColor: captionTextColor,
+                            activeColor: captionActiveColor,
+                          });
                           return (
                             <React.Fragment key={idx}>
                               {idx > 0 && ' '}
                               <span
-                                style={{
+                                style={customLook ? captionWordStyle({
+                                  animation: captionAnimation,
+                                  effect: captionEffect,
+                                  active: isActive,
+                                  index: idx,
+                                  activeIndex: activeCaption.activeWordIndex,
+                                  textColor: captionTextColor,
+                                  activeColor: captionActiveColor,
+                                  single: captionSingleColor,
+                                  highlight: currentStyle.highlight,
+                                }) : {
                                   color,
                                   transform: isActive ? 'scale(1.08)' : 'scale(1)',
                                   display: 'inline-block',
@@ -5226,7 +5479,7 @@ export const ClipStudioSection: React.FC<ClipStudioSectionProps> = ({
                                     : '0 0 2px #000, 0 1px 3px rgba(0,0,0,0.95), 0 0 5px rgba(0,0,0,0.8)',
                                 }}
                               >
-                                {applyLetterCase(w.text, textCase)}
+                                {applyLetterCase(shown, textCase)}
                               </span>
                             </React.Fragment>
                           );
@@ -5291,6 +5544,16 @@ export const ClipStudioSection: React.FC<ClipStudioSectionProps> = ({
                 )}
               </div>
             </div>
+
+            <SecondStrip
+              start={clipStart}
+              end={clipEnd}
+              current={currentTime}
+              videoSrc={videoUrl && (videoUrl.includes('/api/video') || videoUrl.startsWith('blob:') || videoUrl.endsWith('.mp4')) ? encodeURI(videoUrl) : ''}
+              videoId={videoId}
+              videoUrl={videoUrl}
+              onJump={handleSeek}
+            />
 
             {/* Hidden Audio element for background music preview */}
             <audio

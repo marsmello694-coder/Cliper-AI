@@ -25,6 +25,72 @@ from backend.video.audio_snap import find_pause_trims, shift_words
 from backend.services.caption_parser import words_for_range
 from backend.utils.text import is_twitch_url, extract_twitch_info, get_twitch_canonical_url, canonical_video_url, extract_video_id
 
+def _caption_ass_kwargs(settings) -> Dict[str, Any]:
+    return {
+        "caption_animation": getattr(settings, "caption_animation", None) or "pop",
+        "caption_effect": getattr(settings, "caption_effect", None) or "classic",
+        "caption_text_color": getattr(settings, "caption_text_color", None) or None,
+        "caption_active_color": getattr(settings, "caption_active_color", None) or None,
+        "caption_single_color": bool(getattr(settings, "caption_single_color", False)),
+    }
+
+
+def _resolve_sfx_cues(settings, duration: float) -> Optional[List[Dict[str, Any]]]:
+    from backend.video.sfx_library import auto_cues, resolve_sound
+
+    mode = (getattr(settings, "sfx_mode", None) or "off").strip().lower()
+    raw = list(getattr(settings, "sfx_cues", None) or [])
+    if mode == "auto":
+        raw = auto_cues(duration)
+    elif mode == "off" and not raw:
+        return None
+    master = float(getattr(settings, "hook_sfx_volume", None) if getattr(settings, "hook_sfx_volume", None) is not None else 100.0) / 100.0
+    master = max(0.0, min(2.0, master))
+    resolved: List[Dict[str, Any]] = []
+    for cue in raw[:12]:
+        if not isinstance(cue, dict):
+            continue
+        sound_id = str(cue.get("id") or cue.get("sound") or "")
+        path = str(cue.get("path") or "")
+        if sound_id and not path:
+            try:
+                path = resolve_sound(sound_id)
+            except FileNotFoundError:
+                continue
+        if not path or not os.path.exists(path):
+            continue
+        own = cue.get("volume")
+        volume = master if own is None else master * (max(0.0, min(150.0, float(own))) / 100.0)
+        resolved.append({
+            "path": path,
+            "time": round(max(0.0, float(cue.get("time") or 0.0)), 1),
+            "volume": volume,
+        })
+    return resolved or None
+
+
+def _layout_render_kwargs(settings, duration: float) -> Dict[str, Any]:
+    portion = getattr(settings, "facecam_portion", None)
+    return {
+        "clip_layout": getattr(settings, "clip_layout", None) or "auto",
+        "facecam_portion": float(portion) if portion is not None else None,
+        "facecam_box": getattr(settings, "facecam_box", None),
+        "facecam_corner": getattr(settings, "facecam_corner", None) or "top_right",
+        "sfx_cues": _resolve_sfx_cues(settings, duration),
+    }
+
+
+async def _maybe_translate_words(words: List[Dict[str, Any]], settings) -> List[Dict[str, Any]]:
+    language = (getattr(settings, "caption_language", None) or "original").strip().lower()
+    if language not in ("en", "english") or not words:
+        return words
+    from backend.services.caption_translate import translate_words_to_english
+    result = await translate_words_to_english(words, getattr(settings, "gemini_api_key", "") or "")
+    if result.get("warning"):
+        logger.info("Caption translation: %s", result["warning"])
+    return result.get("words") or words
+
+
 RENDER_BATCHES: Dict[str, Dict[str, Any]] = {}
 BATCH_REQUESTS: Dict[str, RenderBatchRequest] = {}
 # Concurrency gate: serialize video rendering (1 active render job at a time) to prevent CPU starvation on low-spec servers
@@ -354,8 +420,8 @@ async def render_single_batch_clip(
             title_png_filename = f"{batch_id}_clip_{idx}_title.png"
             title_png_path = str(TEMP_DIR / title_png_filename)
             try:
-                canvas_w = 1920 if (settings.aspect_ratio == "16:9_landscape") else 1080
-                canvas_h = 1080 if (settings.aspect_ratio == "16:9_landscape") else 1920
+                from backend.video.canvas import play_res
+                canvas_w, canvas_h = play_res(settings.aspect_ratio or "9:16")
                 rendered_overlay = await asyncio.to_thread(
                     render_title_overlay_png,
                     title_text=display_title,
@@ -420,6 +486,7 @@ async def render_single_batch_clip(
                     )
                 if trim_start or trim_end:
                     words = shift_words(words, trim_start, duration_sec)
+                words = await _maybe_translate_words(words, settings)
             ass_filename = f"{batch_id}_clip_{idx}.ass"
             ass_path = str(TEMP_DIR / ass_filename)
             await asyncio.to_thread(
@@ -447,7 +514,8 @@ async def render_single_batch_clip(
                 title_font_size_px=settings.title_font_size_px,
                 title_text_case=settings.title_text_case or settings.text_case or "uppercase",
                 title_x_percent=getattr(settings, "title_x_percent", 50.0),
-                subtitle_offset_seconds=getattr(settings, "subtitle_offset_seconds", 0.0)
+                subtitle_offset_seconds=getattr(settings, "subtitle_offset_seconds", 0.0),
+                **_caption_ass_kwargs(settings),
             )
 
         # 3. Render Final Vertical MP4
@@ -518,6 +586,7 @@ async def render_single_batch_clip(
             burned_caption_full_width=bool(getattr(settings, "burned_caption_full_width", True)),
             burned_caption_width_percent=float(getattr(settings, "burned_caption_width_percent", 100.0) or 100.0),
             progress_callback=_on_single_clip_progress,
+            **_layout_render_kwargs(settings, duration_sec),
             on_process_spawned=lambda p: register_batch_process(batch_id, p),
             source_offset=trim_start,
             source_duration=duration_sec if (trim_start or trim_end) else None,
@@ -794,6 +863,7 @@ async def render_merged_batch_clips(
             total_duration_sec += seg_dur
 
         total_duration_sec = max(1.0, total_duration_sec)
+        merged_words = await _maybe_translate_words(merged_words, settings)
 
         display_title = clip_status.get("title") or clip_status.get("base_title") or "Highlight Video"
         skip_ass_title = False
@@ -802,8 +872,8 @@ async def render_merged_batch_clips(
             title_png_filename = f"{batch_id}_merged_title.png"
             title_png_path = str(TEMP_DIR / title_png_filename)
             try:
-                canvas_w = 1920 if (settings.aspect_ratio == "16:9_landscape") else 1080
-                canvas_h = 1080 if (settings.aspect_ratio == "16:9_landscape") else 1920
+                from backend.video.canvas import play_res
+                canvas_w, canvas_h = play_res(settings.aspect_ratio or "9:16")
                 rendered_overlay = await asyncio.to_thread(
                     render_title_overlay_png,
                     title_text=display_title,
@@ -856,7 +926,8 @@ async def render_merged_batch_clips(
                 title_font_name=settings.title_font or settings.caption_font or "Outfit",
                 font_size_px=settings.font_size_px,
                 title_font_size_px=settings.title_font_size_px,
-                title_text_case=settings.title_text_case or settings.text_case or "uppercase"
+                title_text_case=settings.title_text_case or settings.text_case or "uppercase",
+                **_caption_ass_kwargs(settings),
             )
 
         # 4. Render Final Single MP4
@@ -917,6 +988,7 @@ async def render_merged_batch_clips(
             burned_caption_full_width=bool(getattr(settings, "burned_caption_full_width", True)),
             burned_caption_width_percent=float(getattr(settings, "burned_caption_width_percent", 100.0) or 100.0),
             progress_callback=_on_compilation_progress,
+            **_layout_render_kwargs(settings, total_duration_sec),
             on_process_spawned=lambda p: register_batch_process(batch_id, p)
         )
         unregister_batch_process(batch_id)

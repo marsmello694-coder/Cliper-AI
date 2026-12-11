@@ -26,6 +26,7 @@ import { useAiModels } from './hooks/useAiModels';
 import { useVideoAnalysis } from './hooks/useVideoAnalysis';
 import { useDevAccess } from './hooks/useDevAccess';
 import { useBatchRender } from './hooks/useBatchRender';
+import { ProjectsPage } from './components/studio/ProjectsPage';
 
 // Lazy-loaded modals to minimize initial bundle size and speed up page load
 const CookiesModal = lazy(() =>
@@ -57,6 +58,7 @@ export default function App() {
 
   // Workflow tab navigation
   const [workflowTab, setWorkflowTab] = useState<'source' | 'clips' | 'clipper'>('source');
+  const [showProjects, setShowProjects] = useState(false);
 
   // Source form & configuration state
   const form = useSourceForm();
@@ -466,9 +468,26 @@ export default function App() {
           onResetAdminStatus={handleResetAdminStatus}
         />
 
+        <div style={{ display: 'flex', justifyContent: 'flex-end', margin: '0 0 0.6rem' }}>
+          <button type="button" className="pill-btn" onClick={() => setShowProjects(true)}>
+            {t.studio.openProjects}
+          </button>
+        </div>
+
+        {showProjects && (
+          <ProjectsPage
+            onClose={() => setShowProjects(false)}
+            onOpenVideo={(videoId) => {
+              const entry = historyOps.history.find((item) => item.video_id === videoId);
+              setShowProjects(false);
+              if (entry) historyOps.loadFromHistory(entry);
+            }}
+          />
+        )}
+
         {/* Tab 01: SOURCE INPUT SECTION */}
         <SourceInputTab
-          isActive={workflowTab === 'source'}
+          isActive={workflowTab === 'source' && !showProjects}
           onSubmit={analysis.handleFormSubmit}
           onAnalyze={analysis.handleAnalyze}
           {...form}
@@ -493,7 +512,7 @@ export default function App() {
 
         {/* Tab 02: CLIPS / HISTORY SECTION */}
         <RecommendedClipsTab
-          isActive={workflowTab === 'clips'}
+          isActive={workflowTab === 'clips' && !showProjects}
           {...historyOps}
           {...analysis}
           result={result}
@@ -523,7 +542,7 @@ export default function App() {
 
         {/* Tab 03: CLIP STUDIO TAB */}
         <ClipStudioTab
-          isActive={workflowTab === 'clipper'}
+          isActive={workflowTab === 'clipper' && !showProjects}
           result={result}
           url={form.url}
           isLocalhost={isLocalhost}

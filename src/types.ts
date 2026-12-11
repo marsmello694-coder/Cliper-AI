@@ -54,7 +54,26 @@ export interface AnalyzeResponse {
   compile_mode?: boolean;
 }
 
-export type AspectRatioOption = '9:16' | '1:1' | '4:3' | '16:9' | '16:9_landscape';
+export type AspectRatioOption = '9:16' | '1:1' | '4:3' | '16:9' | '16:9_landscape' | '4:5' | '1:1_native';
+export type ClipLayout = 'auto' | 'auto_stack' | 'full_person' | 'gaming_pip' | 'gaming_split' | 'podcast' | 'full_frame';
+export type CaptionAnimation = 'pop' | 'fade' | 'slide_up' | 'slide_down' | 'zoom' | 'blur' | 'typewriter';
+export type CaptionEffect = 'classic' | 'outline' | 'glow' | 'shadow' | 'box';
+export type FacecamCorner = 'top_left' | 'top_right' | 'bottom_left' | 'bottom_right';
+export type CaptionLanguage = 'original' | 'en';
+export type SfxMode = 'off' | 'auto' | 'manual';
+
+export interface FacecamBox {
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+}
+
+export interface SfxCue {
+  id: string;
+  time: number;
+  volume?: number;
+}
 export type BackgroundStyle = 'black' | 'blurred';
 export type CaptionStyle = 
   | 'viral_pop' 
@@ -180,6 +199,18 @@ export interface RenderSettings {
   // Multi-Segment Merged Highlight Video
   renderMode?: 'separate' | 'merged';
   compilationTitle?: string;
+  clipLayout?: ClipLayout;
+  facecamPortion?: number;
+  facecamBox?: FacecamBox | null;
+  facecamCorner?: FacecamCorner;
+  captionAnimation?: CaptionAnimation;
+  captionEffect?: CaptionEffect;
+  captionTextColor?: string;
+  captionActiveColor?: string;
+  captionSingleColor?: boolean;
+  captionLanguage?: CaptionLanguage;
+  sfxMode?: SfxMode;
+  sfxCues?: SfxCue[];
 }
 
 export type RenderStepKey = 'fetch_source' | 'slice_clip' | 'prep_assets' | 'rendering_gpu' | 'finalizing';

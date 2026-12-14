@@ -147,6 +147,12 @@ export function useHistory({
   }, []);
 
   useEffect(() => {
+    const refresh = () => refreshHistory();
+    window.addEventListener('cliper-projects-changed', refresh);
+    return () => window.removeEventListener('cliper-projects-changed', refresh);
+  }, [refreshHistory]);
+
+  useEffect(() => {
     refreshHistory();
   }, [refreshHistory]);
 

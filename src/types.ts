@@ -35,6 +35,7 @@ export interface ViralClip {
   virality_score: number;
   key_quotes: string[];
   transcript: string;
+  cut_ranges?: { start: number; end: number }[];
   title_suggestion?: string;
   caption_suggestion?: string;
   hashtag_suggestion?: string;
@@ -211,6 +212,34 @@ export interface RenderSettings {
   captionLanguage?: CaptionLanguage;
   sfxMode?: SfxMode;
   sfxCues?: SfxCue[];
+  removeSilence?: boolean;
+  removeFillers?: boolean;
+  keywordHighlight?: boolean;
+  keywordColor?: string;
+  keywordScale?: number;
+  highlightWords?: string[];
+  emojiCaptions?: boolean;
+  emojiOverrides?: Record<string, string>;
+  zoomPunch?: boolean;
+  zoomIntensity?: number;
+  progressBar?: boolean;
+  progressPosition?: 'bottom' | 'top';
+  progressColor?: string;
+  progressThickness?: number;
+  voiceDenoise?: boolean;
+  voiceLoudnorm?: boolean;
+  brollEnabled?: boolean;
+  brollSource?: 'uploads' | 'openverse' | 'pexels';
+  pexelsKey?: string;
+  brollAssets?: { path: string; name: string }[];
+  dubEnabled?: boolean;
+  dubLanguage?: string;
+  dubMix?: 'duck' | 'replace';
+}
+
+export interface CutRange {
+  start: number;
+  end: number;
 }
 
 export type RenderStepKey = 'fetch_source' | 'slice_clip' | 'prep_assets' | 'rendering_gpu' | 'finalizing';

@@ -1,6 +1,7 @@
 import React from 'react';
 import { AlertTriangle, Upload, ExternalLink, X, RefreshCw, Sparkles, Zap } from 'lucide-react';
 import { HackerApiKeyInput } from '../HackerApiKeyInput';
+import { LinkQueue } from '../studio/LinkQueue';
 import { useLanguage } from '../../locales';
 import type { CustomModelTestStatus } from '../../hooks/useAiModels';
 
@@ -1825,6 +1826,19 @@ export const SourceInputTab: React.FC<SourceInputTabProps> = ({
                 </span>
               )}
             </div>
+            <LinkQueue
+              apiProvider={apiProvider}
+              apiKey={apiKey}
+              selectedModel={selectedModel}
+              openRouterKey={openRouterKey}
+              openRouterModel={openRouterModel}
+              customBaseUrl={customBaseUrl}
+              customApiKey={customApiKey}
+              customModel={customModel}
+              durationPref={durationPref}
+              transcriptLanguage={transcriptLanguage}
+              disabled={loading}
+            />
           </form>
         </section>
 

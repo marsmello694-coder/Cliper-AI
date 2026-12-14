@@ -2634,6 +2634,10 @@ def generate_ass_file(
     caption_text_color: Optional[str] = None,
     caption_active_color: Optional[str] = None,
     caption_single_color: bool = False,
+    keyword_highlight: bool = False,
+    keyword_color: Optional[str] = None,
+    keyword_scale: int = 124,
+    highlight_words: Optional[List[str]] = None,
 ) -> str:
     """
     Generates an Advanced SubStation Alpha (.ass) subtitle and title file with karaoke / word-level animation.
@@ -3098,9 +3102,20 @@ Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
                 pop_ms = min(70, max(25, int(dur_ms * 0.35)))
                 settle_ms = min(160, max(pop_ms + 25, int(dur_ms * 0.70)))
 
+                kw_index = -1
+                if keyword_highlight and chunk:
+                    from backend.video.polish import pick_keyword_index
+                    kw_index = pick_keyword_index(
+                        [item["word_text"] for item in chunk],
+                        preferred=highlight_words,
+                    )
+
                 line_parts = []
                 for idx, item in enumerate(chunk):
                     w_txt = item["word_text"]
+                    if keyword_highlight and idx == kw_index and idx != active_idx:
+                        from backend.video.polish import keyword_ass
+                        w_txt = keyword_ass(w_txt, keyword_color, keyword_scale)
                     if idx == active_idx:
                         # Bouncing pop effect animation matching studio preview (scale 1.0 -> 1.16 pop -> 1.08 settle)
                         line_parts.append(active_word_tag(
@@ -3614,6 +3629,9 @@ def build_ffmpeg_filtergraph(
     facecam_portion: Optional[float] = None,
     facecam_box: Optional[Dict[str, Any]] = None,
     facecam_corner: str = "top_right",
+    zoom_punches: Optional[List[Any]] = None,
+    zoom_intensity: float = 2,
+    progress_bar: Optional[Dict[str, Any]] = None,
 ) -> Tuple[str, str]:
     """
     Constructs the FFmpeg -filter_complex chain with proper aspect ratio center-cropping.
@@ -3641,6 +3659,9 @@ def build_ffmpeg_filtergraph(
         facecam_portion=facecam_portion,
         facecam_box=facecam_box,
         facecam_corner=facecam_corner,
+        zoom_punches=zoom_punches,
+        zoom_intensity=zoom_intensity,
+        progress_bar=progress_bar,
     )
 
 
@@ -3837,6 +3858,14 @@ def render_clip_to_mp4(
     facecam_box: Optional[Dict[str, Any]] = None,
     facecam_corner: str = "top_right",
     sfx_cues: Optional[List[Dict[str, Any]]] = None,
+    zoom_punches: Optional[List[Any]] = None,
+    zoom_intensity: float = 2,
+    progress_bar: Optional[Dict[str, Any]] = None,
+    image_overlays: Optional[List[Dict[str, Any]]] = None,
+    voice_denoise: bool = False,
+    voice_loudnorm: bool = False,
+    dub_path: Optional[str] = None,
+    dub_mode: str = "off",
 ) -> str:
     """
     Renders the final 1080x1920 short-form video with layout, aspect ratio, titles, subtitles,
@@ -3923,6 +3952,9 @@ def render_clip_to_mp4(
         facecam_portion=facecam_portion,
         facecam_box=facecam_box,
         facecam_corner=facecam_corner,
+        zoom_punches=zoom_punches,
+        zoom_intensity=zoom_intensity,
+        progress_bar=progress_bar,
     )
 
     filter_chains = [filter_complex]
@@ -4024,13 +4056,58 @@ def render_clip_to_mp4(
                 filter_chains.append(drawtext_cmd)
                 out_video_map = "[v_watermarked]"
 
+    # Optional pictures (emoji, B-roll). Nothing is added when the list is empty.
+    for ov_i, ov in enumerate(image_overlays or []):
+        ov_path = str((ov or {}).get("path") or "")
+        if not ov_path or not os.path.exists(ov_path):
+            continue
+        ov_idx = input_idx_counter
+        input_idx_counter += 1
+        kind = str((ov or {}).get("kind") or "image")
+        if kind == "video":
+            extra_input_args.extend(["-stream_loop", "-1", "-i", ov_path])
+        else:
+            extra_input_args.extend(["-loop", "1", "-i", ov_path])
+        canvas_w = 1920 if aspect_ratio == "16:9_landscape" else 1080
+        ratio = max(0.08, min(0.9, float((ov or {}).get("width_ratio") or 0.46)))
+        ov_w = max(48, int(canvas_w * ratio))
+        x_ratio = max(0.0, min(1.0, float((ov or {}).get("x") or 0.5)))
+        y_ratio = max(0.0, min(1.0, float((ov or {}).get("y") or 0.22)))
+        start_at = max(0.0, float((ov or {}).get("start") or 0.0))
+        end_at = max(start_at + 0.2, float((ov or {}).get("end") or start_at + 1.0))
+        label = f"ov{ov_i}"
+        filter_chains.append(f"[{ov_idx}:v]scale={ov_w}:-1,format=rgba[{label}]")
+        filter_chains.append(
+            f"{out_video_map}[{label}]overlay="
+            f"x='main_w*{x_ratio:.4f}-overlay_w/2':"
+            f"y='main_h*{y_ratio:.4f}-overlay_h/2':"
+            f"enable='between(t\\,{start_at:.3f}\\,{end_at:.3f})'[v_{label}]"
+        )
+        out_video_map = f"[v_{label}]"
+
     # 2. Audio Processing (Original Audio with Boost, BGM with start offset, and Hook SFX at frame 0)
     audio_inputs_to_mix = []
     has_orig_audio = check_has_audio(video_path)
-    if has_orig_audio:
+    dub_on = bool(dub_path and os.path.exists(dub_path) and str(dub_mode or "off").lower() in ("replace", "duck"))
+    replace_voice = dub_on and str(dub_mode).lower() == "replace"
+    if voice_denoise or voice_loudnorm:
+        ffmpeg_bin = shutil.which("ffmpeg") or ""
+        if voice_denoise and ffmpeg_bin and not _ffmpeg_has_filter(ffmpeg_bin, "afftdn"):
+            voice_denoise = False
+        if voice_loudnorm and ffmpeg_bin and not _ffmpeg_has_filter(ffmpeg_bin, "loudnorm"):
+            voice_loudnorm = False
+    if has_orig_audio and not replace_voice:
         orig_vol = max(0.0, min(2.0, float(original_audio_volume)))
-        if abs(orig_vol - 1.0) > 0.01:
-            filter_chains.append(f"[0:a:0]asetpts=PTS-STARTPTS,volume={orig_vol:.3f}[v_orig_boosted]")
+        if dub_on and str(dub_mode).lower() == "duck":
+            orig_vol = orig_vol * 0.18
+        from backend.video.polish import voice_filter_chain
+        voice_fx = voice_filter_chain(bool(voice_denoise), bool(voice_loudnorm))
+        if voice_fx or abs(orig_vol - 1.0) > 0.01:
+            chain = "asetpts=PTS-STARTPTS"
+            if voice_fx:
+                chain += "," + voice_fx
+            chain += f",volume={orig_vol:.3f}"
+            filter_chains.append(f"[0:a:0]{chain}[v_orig_boosted]")
             audio_inputs_to_mix.append("[v_orig_boosted]")
         else:
             filter_chains.append("[0:a:0]asetpts=PTS-STARTPTS[v_orig_pts]")
@@ -4082,6 +4159,13 @@ def render_clip_to_mp4(
             f"[{cue_idx}:a]adelay={delay_ms}|{delay_ms},volume={cue_vol:.3f}[{label}]"
         )
         audio_inputs_to_mix.append(f"[{label}]")
+
+    if dub_on:
+        dub_idx = input_idx_counter
+        input_idx_counter += 1
+        extra_input_args.extend(["-i", str(dub_path)])
+        filter_chains.append(f"[{dub_idx}:a]asetpts=PTS-STARTPTS,volume=1.0[dub_voice]")
+        audio_inputs_to_mix.append("[dub_voice]")
 
     # Mix audio streams together
     if len(audio_inputs_to_mix) > 1:

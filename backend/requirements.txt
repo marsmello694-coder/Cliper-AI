@@ -29,3 +29,6 @@ stable-ts
 # Computer Vision & Image / Emoji Overlay Rendering
 opencv-python>=4.8.0
 Pillow>=10.0.0
+
+# Free text-to-speech for optional dubbing (no API key; needs internet)
+edge-tts>=6.1.0

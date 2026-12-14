@@ -1494,6 +1494,18 @@ async def analyze_video(request: AnalyzeRequest):
             duration = end_bound - start_bound
             logger.info(f"Filtered transcript to custom range: {start_bound}s to {end_bound}s (duration: {duration}s)")
 
+        # Twitch chat spikes ride the same heatmap the moment picker already reads.
+        # If the replay cannot be downloaded, the heatmap is left as it was.
+        if source_type == "twitch" and tw_info.get("type") == "vod":
+            try:
+                from backend.video.twitch_chat import boost_heatmap_with_chat
+                heatmap = await asyncio.wait_for(
+                    asyncio.to_thread(boost_heatmap_with_chat, canonical_url, duration, heatmap or []),
+                    timeout=28,
+                )
+            except Exception as chat_err:
+                logger.info("Twitch chat spikes skipped: %s", chat_err)
+
         # Enrich transcript with heatmap engagement scores
         enriched_transcript = []
         for line in transcript_lines:

@@ -84,6 +84,30 @@ class RenderSettingsModel(BaseModel):
     sfx_mode: Optional[str] = "off"
     sfx_cues: Optional[List[Dict[str, Any]]] = None
     gemini_api_key: Optional[str] = None
+    # Optional polish. All of these stay off unless the Clip Studio switch is on.
+    remove_silence: Optional[bool] = False
+    remove_fillers: Optional[bool] = False
+    keyword_highlight: Optional[bool] = False
+    keyword_color: Optional[str] = "#FF2E2E"
+    keyword_scale: Optional[int] = 124
+    highlight_words: Optional[List[str]] = None
+    emoji_captions: Optional[bool] = False
+    emoji_overrides: Optional[Dict[str, str]] = None
+    zoom_punch: Optional[bool] = False
+    zoom_intensity: Optional[float] = 2
+    progress_bar: Optional[bool] = False
+    progress_position: Optional[str] = "bottom"
+    progress_color: Optional[str] = "#FFE600"
+    progress_thickness: Optional[float] = 10
+    voice_denoise: Optional[bool] = False
+    voice_loudnorm: Optional[bool] = False
+    broll_enabled: Optional[bool] = False
+    broll_source: Optional[str] = "uploads"
+    broll_assets: Optional[List[Dict[str, Any]]] = None
+    pexels_key: Optional[str] = None
+    dub_enabled: Optional[bool] = False
+    dub_language: Optional[str] = "en"
+    dub_mix: Optional[str] = "duck"
 
     @model_validator(mode="after")
     def _clamp_burned_caption(self):

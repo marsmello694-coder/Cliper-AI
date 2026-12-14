@@ -11,6 +11,9 @@ export function needsServerStudio(settings: RenderSettings): boolean {
   if (settings.captionLanguage === 'en') return true;
   if (settings.sfxMode === 'auto') return true;
   if (settings.sfxCues && settings.sfxCues.length > 0) return true;
+  if (settings.removeSilence || settings.removeFillers || settings.keywordHighlight || settings.emojiCaptions) return true;
+  if (settings.zoomPunch || settings.progressBar || settings.voiceDenoise || settings.voiceLoudnorm) return true;
+  if (settings.brollEnabled || settings.dubEnabled) return true;
   if (settings.facecamBox) return true;
   if (settings.bgmEnabled || settings.hookSfxEnabled) return true;
   return false;

@@ -59,7 +59,7 @@ export const ProjectsPage: React.FC<{
   onOpenVideo?: (videoId: string) => void;
 }> = ({ onClose, onOpenVideo }) => {
   const { t } = useLanguage();
-  const [projects] = useState<ProjectCard[]>(() => readProjects());
+  const [projects, setProjects] = useState<ProjectCard[]>(() => readProjects());
   const [storage, setStorage] = useState<StorageInfo>({});
   const [busy, setBusy] = useState(false);
   const [note, setNote] = useState('');
@@ -73,6 +73,9 @@ export const ProjectsPage: React.FC<{
 
   useEffect(() => {
     refreshStorage();
+    const refresh = () => setProjects(readProjects());
+    window.addEventListener('cliper-projects-changed', refresh);
+    return () => window.removeEventListener('cliper-projects-changed', refresh);
   }, []);
 
   const scoreLine = useMemo(

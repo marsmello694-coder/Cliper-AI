@@ -82,10 +82,12 @@ set "STAMP=%~dp0venv\.deps-stamp"
 set "NEED_PIP=0"
 if not exist "%STAMP%" set "NEED_PIP=1"
 if exist "%STAMP%" (
-  for %%I in ("%~dp0requirements.txt") do set "REQ_TIME=%%~tI"
-  for %%I in ("%STAMP%") do set "STAMP_TIME=%%~tI"
+  set "CLIPER_REQ=%~dp0requirements.txt"
+  set "CLIPER_STAMP=%STAMP%"
+  "%VENV_PY%" -c "import os,sys; req=os.environ['CLIPER_REQ']; stamp=os.environ['CLIPER_STAMP']; sys.exit(0 if os.path.exists(stamp) and os.path.getmtime(stamp)>=os.path.getmtime(req) else 1)"
+  if errorlevel 1 set "NEED_PIP=1"
 )
-if not exist "%STAMP%" (
+if "!NEED_PIP!"=="1" (
   echo [INFO] Installing Python dependencies. The first run can take several minutes...
   "%VENV_PY%" -m pip install --upgrade pip
   "%VENV_PY%" -m pip install -r "%~dp0requirements.txt"

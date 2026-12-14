@@ -6,7 +6,7 @@ import urllib.parse
 from pathlib import Path
 from typing import Any, Dict, List, Optional
 
-from fastapi import APIRouter, HTTPException
+from fastapi import APIRouter, File, HTTPException, UploadFile
 from fastapi.responses import FileResponse
 from pydantic import BaseModel
 
@@ -167,3 +167,215 @@ def api_studio_thumb(video_id: str, stamp: str, file_name: str):
     if not path.exists() or not _under_known_dirs(path):
         raise HTTPException(status_code=404, detail="Not found")
     return FileResponse(path, media_type="image/jpeg")
+
+
+class PolishLinesRequest(BaseModel):
+    lines: List[List[str]] = []
+    api_key: Optional[str] = ""
+
+
+class CoverRequest(BaseModel):
+    video_id: str = ""
+    video_url: Optional[str] = ""
+    timestamp: float = 1.0
+    title: str = ""
+    aspect_ratio: str = "9:16"
+    image_format: str = "png"
+    cookies: Optional[str] = ""
+
+
+class BrollPlanRequest(BaseModel):
+    lines: List[Dict[str, Any]] = []
+    source: str = "uploads"
+    assets: List[Dict[str, Any]] = []
+    api_key: Optional[str] = ""
+    pexels_key: Optional[str] = ""
+
+
+def _broll_dir() -> Path:
+    folder = UPLOADS_DIR / "broll"
+    folder.mkdir(parents=True, exist_ok=True)
+    return folder
+
+
+@router.post("/api/polish/keywords")
+async def api_polish_keywords(body: PolishLinesRequest):
+    """One important word per caption line. The local guess is used when Gemini is absent."""
+    from backend.video.polish import pick_keyword_index
+
+    lines = body.lines or []
+    picks = []
+    for line in lines:
+        words = [str(w) for w in line]
+        idx = pick_keyword_index(words)
+        picks.append(words[idx] if 0 <= idx < len(words) else "")
+    source = "heuristic"
+    key = (body.api_key or "").strip()
+    if key and key.lower() != "mock" and lines:
+        prompt = (
+            "Pick the single most important word in each caption line. "
+            "Return JSON {\"words\": [\"...\"]} with one word copied from that line.\n"
+            + "\n".join(f"{i + 1}. {' '.join(line)}" for i, line in enumerate(lines[:40]))
+        )
+        try:
+            from google import genai
+            from google.genai import types
+            import backend.services.gemini_quota as gemini_quota
+            from backend.services.ai_service import list_available_gemini_models
+            from backend.services.llm_json import parse_json_object
+
+            client = genai.Client(api_key=key, http_options=types.HttpOptions(timeout=40000))
+            models = list_available_gemini_models(key) or ["gemini-2.0-flash"]
+            data = None
+            for model in gemini_quota.available(models):
+                try:
+                    resp = await asyncio.wait_for(
+                        asyncio.to_thread(
+                            client.models.generate_content,
+                            model=model,
+                            contents=prompt,
+                            config=types.GenerateContentConfig(
+                                response_mime_type="application/json",
+                                temperature=0.2,
+                                max_output_tokens=800,
+                            ),
+                        ),
+                        timeout=25,
+                    )
+                except Exception:
+                    continue
+                data = parse_json_object(getattr(resp, "text", "") or "")
+                if data:
+                    break
+            raw = (data or {}).get("words") if isinstance(data, dict) else None
+            if isinstance(raw, list) and raw:
+                chosen = []
+                for i, line in enumerate(lines):
+                    wanted = str(raw[i]).strip() if i < len(raw) else ""
+                    hit = next((w for w in line if str(w).lower() == wanted.lower()), "")
+                    chosen.append(str(hit or picks[i]))
+                picks = chosen
+                source = "llm"
+        except Exception:
+            source = "heuristic"
+    return {"words": picks, "source": source}
+
+
+@router.post("/api/polish/emoji")
+async def api_polish_emoji(body: PolishLinesRequest):
+    """Emoji for key words. The built-in map is used when Gemini is absent."""
+    from backend.video.polish import emoji_for_word, pick_keyword_index
+
+    mapping: Dict[str, str] = {}
+    for line in body.lines or []:
+        words = [str(w) for w in line]
+        idx = pick_keyword_index(words)
+        if idx < 0:
+            continue
+        char = emoji_for_word(words[idx])
+        if char:
+            mapping[words[idx]] = char
+    return {"emoji": mapping, "source": "map"}
+
+
+@router.post("/api/broll/upload")
+async def api_broll_upload(file: UploadFile = File(...)):
+    name = Path(file.filename or "picture").name
+    safe = re.sub(r"[^a-zA-Z0-9._-]", "_", name)[:80] or "picture"
+    if not re.search(r"\.(png|jpe?g|webp|gif|mp4|webm|mov)$", safe, re.I):
+        raise HTTPException(status_code=400, detail="Use a picture (png, jpg, webp) or a short video (mp4, webm, mov).")
+    dest = _broll_dir() / f"{int(__import__('time').time())}_{safe}"
+    data = await file.read()
+    if len(data) > 80 * 1024 * 1024:
+        raise HTTPException(status_code=400, detail="That file is larger than 80 MB.")
+    dest.write_bytes(data)
+    return {"path": str(dest), "name": safe, "url": f"/api/broll/file/{dest.name}"}
+
+
+@router.get("/api/broll/file/{file_name}")
+def api_broll_file(file_name: str):
+    safe = Path(file_name or "").name
+    path = _broll_dir() / safe
+    if not path.exists() or not path.is_file():
+        raise HTTPException(status_code=404, detail="File not found")
+    return FileResponse(path)
+
+
+@router.post("/api/broll/plan")
+async def api_broll_plan(body: BrollPlanRequest):
+    """Preview which pictures would be inserted. Empty overlays means the clip stays plain."""
+    from backend.video.polish_render import plan_broll_files
+
+    words = []
+    for line in body.lines or []:
+        text = str(line.get("text") or "").strip()
+        if not text:
+            continue
+        words.append({
+            "word": text,
+            "start": float(line.get("start") or 0),
+            "end": float(line.get("end") or 0),
+        })
+    work = TEMP_DIR / "broll_preview"
+    work.mkdir(parents=True, exist_ok=True)
+    overlays = await plan_broll_files(
+        words,
+        work,
+        source=body.source or "uploads",
+        assets=body.assets or [],
+        api_key=body.api_key or "",
+        pexels_key=body.pexels_key or "",
+    )
+    public = []
+    for item in overlays:
+        path = Path(str(item.get("path") or ""))
+        url = ""
+        in_broll = False
+        if path.exists():
+            resolved = path.resolve()
+            folder = _broll_dir().resolve()
+            in_broll = resolved.parent == folder or folder in resolved.parents
+        if in_broll:
+            url = f"/api/broll/file/{path.name}"
+        elif path.exists():
+            # Stock downloads live in the temp preview folder. Copy the name into a served folder.
+            served = _broll_dir() / path.name
+            if path.resolve() != served.resolve():
+                served.write_bytes(path.read_bytes())
+            url = f"/api/broll/file/{served.name}"
+            item = {**item, "path": str(served)}
+        public.append({**item, "url": url})
+    return {"overlays": public}
+
+
+@router.post("/api/clip-cover")
+async def api_clip_cover(body: CoverRequest):
+    """Grab one frame, paint the title, and return a picture at the clip's ratio."""
+    from backend.config import extract_clip_frame
+    from backend.video.polish_render import compose_cover
+
+    fmt = "png" if str(body.image_format or "png").lower() == "png" else "jpg"
+    frame = await asyncio.to_thread(
+        extract_clip_frame,
+        body.video_url or "",
+        body.video_id or "clip",
+        float(body.timestamp or 1),
+        body.cookies or None,
+    )
+    if not frame:
+        raise HTTPException(
+            status_code=404,
+            detail="Could not grab a frame yet. Open the clip once so the video is on this computer, then try again.",
+        )
+    dest = TEMP_DIR / f"cover_{_safe_id(body.video_id)}_{int(float(body.timestamp or 0))}.{fmt}"
+    ok = await asyncio.to_thread(
+        compose_cover,
+        frame,
+        body.title or "Clip",
+        str(dest),
+        body.aspect_ratio or "9:16",
+    )
+    if not ok:
+        raise HTTPException(status_code=500, detail="Could not build the cover image.")
+    media = "image/png" if fmt == "png" else "image/jpeg"
+    return FileResponse(dest, media_type=media, filename=dest.name)

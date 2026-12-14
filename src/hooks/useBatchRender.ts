@@ -142,7 +142,8 @@ export function useBatchRender({
 
     setIsLaunchingRender(true);
 
-    const isClientMode = !needsServerStudio(settings) && !isMobileDevice() && (
+    const hasStrikes = (settings.selectedClips || []).some((clip) => (clip.cut_ranges || []).length > 0);
+    const isClientMode = !hasStrikes && !needsServerStudio(settings) && !isMobileDevice() && (
       settings.renderEngine === 'client' ||
       settings.hardwareAccel === 'browser_wasm' ||
       settings.hardwareAccel === 'client_gpu' ||
@@ -851,6 +852,29 @@ export function useBatchRender({
             caption_language: settings.captionLanguage || 'original',
             sfx_mode: settings.sfxMode || 'off',
             sfx_cues: settings.sfxCues || [],
+            remove_silence: Boolean(settings.removeSilence),
+            remove_fillers: Boolean(settings.removeFillers),
+            keyword_highlight: Boolean(settings.keywordHighlight),
+            keyword_color: settings.keywordColor || '#FF2E2E',
+            keyword_scale: settings.keywordScale || 124,
+            highlight_words: settings.highlightWords || [],
+            emoji_captions: Boolean(settings.emojiCaptions),
+            emoji_overrides: settings.emojiOverrides || {},
+            zoom_punch: Boolean(settings.zoomPunch),
+            zoom_intensity: settings.zoomIntensity || 2,
+            progress_bar: Boolean(settings.progressBar),
+            progress_position: settings.progressPosition || 'bottom',
+            progress_color: settings.progressColor || '#FFE600',
+            progress_thickness: settings.progressThickness || 10,
+            voice_denoise: Boolean(settings.voiceDenoise),
+            voice_loudnorm: Boolean(settings.voiceLoudnorm),
+            broll_enabled: Boolean(settings.brollEnabled),
+            broll_source: settings.brollSource || 'uploads',
+            broll_assets: settings.brollAssets || [],
+            pexels_key: settings.pexelsKey || '',
+            dub_enabled: Boolean(settings.dubEnabled),
+            dub_language: settings.dubLanguage || 'en',
+            dub_mix: settings.dubMix || 'duck',
             gemini_api_key: (() => {
               try { return localStorage.getItem('cheat_clip_gemini_api_key') || ''; } catch { return ''; }
             })(),

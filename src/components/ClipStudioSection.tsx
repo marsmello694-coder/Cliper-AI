@@ -50,7 +50,9 @@ import type {
   SfxCue,
 } from '../types';
 import { LayoutPreview, StudioExtras } from './studio/StudioExtras';
+import { PolishPanel } from './studio/PolishPanel';
 import { SecondStrip } from './studio/SecondStrip';
+import { DEFAULT_POLISH, compactTime, emojiFor, groupSentences, keepSegments, pickKeywordIndex, planRemovals, punchWindows, zoomScale, type PolishState, type SpokenWord } from '../services/polish';
 import { captionLookIsCustom, captionWordStyle } from '../services/captionLook';
 import { autoSfxCues } from '../services/studioFeatures';
 import { getFontWeightForFamily, getFontFamilyWithFallback, wrapTitleSmart } from '../services/captionUtils';
@@ -316,6 +318,7 @@ export interface StudioPreferences {
   captionSingleColor?: boolean;
   captionLanguage?: 'original' | 'en';
   sfxMode?: 'off' | 'auto' | 'manual';
+  polish?: Partial<PolishState>;
 }
 
 /**
@@ -403,6 +406,7 @@ export const DEFAULT_STUDIO_PREFS: Required<StudioPreferences> = {
   captionSingleColor: false,
   captionLanguage: 'original',
   sfxMode: 'off',
+  polish: DEFAULT_POLISH,
 };
 
 function getSavedStudioPreferences(): Partial<StudioPreferences> {
@@ -534,6 +538,11 @@ export const ClipStudioSection: React.FC<ClipStudioSectionProps> = ({
   const [captionLanguage, setCaptionLanguage] = useState<'original' | 'en'>(() => getSavedStudioPreferences().captionLanguage ?? 'original');
   const [sfxMode, setSfxMode] = useState<'off' | 'auto' | 'manual'>(() => getSavedStudioPreferences().sfxMode ?? 'off');
   const [sfxCues, setSfxCues] = useState<SfxCue[]>([]);
+  const [polish, setPolish] = useState<PolishState>(() => ({ ...DEFAULT_POLISH, ...(getSavedStudioPreferences().polish || {}) }));
+  const [strikeRanges, setStrikeRanges] = useState<{ start: number; end: number; key: string }[]>([]);
+  const [coverTitle, setCoverTitle] = useState('');
+  const [brollNote, setBrollNote] = useState('');
+  const [brollOverlays, setBrollOverlays] = useState<{ start: number; end: number; url?: string }[]>([]);
   const [translatedWordMap, setTranslatedWordMap] = useState<Record<string, string>>({});
   const [isCustomTitleY, setIsCustomTitleY] = useState<boolean>(() => getSavedStudioPreferences().isCustomTitleY ?? DEFAULT_STUDIO_PREFS.isCustomTitleY);
   const [titleDuration, setTitleDuration] = useState<TitleDurationOption>(() => getSavedStudioPreferences().titleDuration ?? DEFAULT_STUDIO_PREFS.titleDuration);
@@ -872,6 +881,148 @@ export const ClipStudioSection: React.FC<ClipStudioSectionProps> = ({
 
     return chunks;
   }, [transcript, currentPreviewClip]);
+
+  const previewWords = useMemo<SpokenWord[]>(() => (
+    captionChunks.flatMap((chunk) => chunk.words.map((word) => ({
+      text: word.text,
+      start: word.start - clipStart,
+      end: word.end - clipStart,
+    })))
+  ), [captionChunks, clipStart]);
+
+  const removalRanges = useMemo(() => {
+    const struck = strikeRanges
+      .filter((range) => range.end > clipStart && range.start < clipEnd)
+      .map((range) => ({
+        start: Math.max(0, range.start - clipStart),
+        end: Math.min(clipDuration, range.end - clipStart),
+      }));
+    return planRemovals(previewWords, clipDuration, {
+      removeSilence: polish.removeSilence,
+      removeFillers: polish.removeFillers,
+      struck,
+    });
+  }, [previewWords, clipDuration, clipStart, clipEnd, polish.removeSilence, polish.removeFillers, strikeRanges]);
+
+  const keptSpans = useMemo(() => keepSegments(removalRanges, clipDuration), [removalRanges, clipDuration]);
+  const punchSpans = useMemo(
+    () => (polish.zoomPunch ? punchWindows(previewWords, clipDuration, polish.highlightWords) : []),
+    [polish.zoomPunch, polish.highlightWords, previewWords, clipDuration],
+  );
+
+  useEffect(() => {
+    if (!isPlaying || removalRanges.length === 0) return;
+    const local = currentTime - clipStart;
+    const hit = removalRanges.find((range) => local >= range.start + 0.04 && local < range.end - 0.03);
+    if (!hit) return;
+    const target = Math.min(clipEnd - 0.05, clipStart + hit.end + 0.03);
+    if (previewPlayerRef.current && typeof previewPlayerRef.current.seekTo === 'function') {
+      previewPlayerRef.current.seekTo(target, true);
+    }
+    if (directVideoRef.current) {
+      directVideoRef.current.currentTime = target;
+    }
+  }, [currentTime, isPlaying, removalRanges, clipStart, clipEnd]);
+
+  useEffect(() => {
+    if (!coverTitle && currentPreviewClip) {
+      setCoverTitle(currentPreviewClip.title_suggestion || currentPreviewClip.title || '');
+    }
+  }, [currentPreviewClip, coverTitle]);
+
+  const askKeywords = async () => {
+    const lines = captionChunks.map((chunk) => chunk.words.map((word) => word.text));
+    let key = '';
+    try { key = localStorage.getItem('cheat_clip_gemini_api_key') || ''; } catch { key = ''; }
+    try {
+      const res = await fetch('/api/polish/keywords', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ lines, api_key: key }),
+      });
+      const data = await res.json();
+      if (Array.isArray(data.words)) setPolish((prev) => ({ ...prev, highlightWords: data.words.filter(Boolean) }));
+    } catch {
+      setPolish((prev) => ({ ...prev, highlightWords: [] }));
+    }
+  };
+
+  const addBrollFile = async (file: File) => {
+    const body = new FormData();
+    body.append('file', file);
+    try {
+      const res = await fetch('/api/broll/upload', { method: 'POST', body });
+      const data = await res.json();
+      if (!res.ok) {
+        setBrollNote(data.detail || 'Upload failed');
+        return;
+      }
+      setPolish((prev) => ({ ...prev, brollAssets: [...prev.brollAssets, { path: data.path, name: data.name, url: data.url }] }));
+    } catch {
+      setBrollNote('Upload failed');
+    }
+  };
+
+  const matchBroll = async () => {
+    let key = '';
+    try { key = localStorage.getItem('cheat_clip_gemini_api_key') || ''; } catch { key = ''; }
+    const lines = groupSentences(previewWords).map((sentence) => ({
+      text: sentence.map((word) => word.text).join(' '),
+      start: sentence[0].start,
+      end: sentence[sentence.length - 1].end,
+    }));
+    try {
+      const res = await fetch('/api/broll/plan', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          lines,
+          source: polish.brollSource,
+          assets: polish.brollAssets,
+          api_key: key,
+          pexels_key: polish.pexelsKey,
+        }),
+      });
+      const data = await res.json();
+      const overlays = Array.isArray(data.overlays) ? data.overlays : [];
+      setBrollOverlays(overlays);
+      setBrollNote(overlays.length ? '' : '');
+    } catch {
+      setBrollOverlays([]);
+    }
+  };
+
+  const saveCover = async (format: 'png' | 'jpg', mode: 'now' | 'suggested') => {
+    const suggested = currentPreviewClip?.hook_time || ((clipStart + clipEnd) / 2);
+    const timestamp = mode === 'suggested' ? suggested : (currentTime || clipStart);
+    let cookies = '';
+    try { cookies = getStoredCookies() || ''; } catch { cookies = ''; }
+    const res = await fetch('/api/clip-cover', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        video_id: videoId,
+        video_url: videoUrl,
+        timestamp,
+        title: coverTitle,
+        aspect_ratio: aspectRatio,
+        image_format: format,
+        cookies,
+      }),
+    });
+    if (!res.ok) {
+      const err = await res.json().catch(() => ({}));
+      setBrollNote(err.detail || 'Cover failed');
+      return;
+    }
+    const blob = await res.blob();
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement('a');
+    link.href = url;
+    link.download = `cover.${format === 'png' ? 'png' : 'jpg'}`;
+    link.click();
+    URL.revokeObjectURL(url);
+  };
 
   useEffect(() => {
     if (captionLanguage !== 'en' || captionChunks.length === 0) {
@@ -1990,6 +2141,7 @@ export const ClipStudioSection: React.FC<ClipStudioSectionProps> = ({
       captionSingleColor,
       captionLanguage,
       sfxMode,
+      polish,
     };
     try {
       localStorage.setItem(STUDIO_PREFS_KEY, JSON.stringify(prefs));
@@ -2044,6 +2196,7 @@ export const ClipStudioSection: React.FC<ClipStudioSectionProps> = ({
     captionSingleColor,
     captionLanguage,
     sfxMode,
+    polish,
   ]);
 
   const handleResetToDefaults = () => {
@@ -2100,6 +2253,8 @@ export const ClipStudioSection: React.FC<ClipStudioSectionProps> = ({
     setCaptionLanguage('original');
     setSfxMode('off');
     setSfxCues([]);
+    setPolish(DEFAULT_POLISH);
+    setStrikeRanges([]);
     handleResetTitlePosition();
     handleResetSubtitlePosition();
     try {
@@ -2116,12 +2271,20 @@ export const ClipStudioSection: React.FC<ClipStudioSectionProps> = ({
       const custom = customClipTitles[key];
       const effectiveTitle = (custom !== undefined && custom.trim()) ? custom.trim() : (c.title_suggestion || c.title);
       const { formatted } = formatTitleSmart(effectiveTitle, titleTextCase);
+      const ranges = strikeRanges
+        .filter((range) => range.end > c.start_time + 0.05 && range.start < c.end_time - 0.05)
+        .map((range) => ({
+          start: Math.max(0, range.start - c.start_time),
+          end: Math.min(c.end_time - c.start_time, range.end - c.start_time),
+        }))
+        .filter((range) => range.end - range.start >= 0.05);
       return {
         ...c,
         title: effectiveTitle,
         title_suggestion: effectiveTitle,
         custom_title: effectiveTitle,
         formatted_title: formatted,
+        cut_ranges: ranges,
       };
     });
 
@@ -2176,6 +2339,29 @@ export const ClipStudioSection: React.FC<ClipStudioSectionProps> = ({
       captionLanguage,
       sfxMode,
       sfxCues: sfxMode === 'manual' ? sfxCues : [],
+      removeSilence: polish.removeSilence,
+      removeFillers: polish.removeFillers,
+      keywordHighlight: polish.keywordHighlight,
+      keywordColor: polish.keywordColor,
+      keywordScale: polish.keywordScale,
+      highlightWords: polish.highlightWords,
+      emojiCaptions: polish.emojiCaptions,
+      emojiOverrides: polish.emojiOverrides,
+      zoomPunch: polish.zoomPunch,
+      zoomIntensity: polish.zoomIntensity,
+      progressBar: polish.progressBar,
+      progressPosition: polish.progressPosition,
+      progressColor: polish.progressColor,
+      progressThickness: polish.progressThickness,
+      voiceDenoise: polish.voiceDenoise,
+      voiceLoudnorm: polish.voiceLoudnorm,
+      brollEnabled: polish.brollEnabled,
+      brollSource: polish.brollSource,
+      pexelsKey: polish.pexelsKey,
+      brollAssets: polish.brollAssets.map(({ path, name }) => ({ path, name })),
+      dubEnabled: polish.dubEnabled,
+      dubLanguage: polish.dubLanguage,
+      dubMix: polish.dubMix,
       selectedClips: enrichedSelectedClips,
       // Background Music
       bgmEnabled: !!bgmFilePath,
@@ -2417,6 +2603,29 @@ export const ClipStudioSection: React.FC<ClipStudioSectionProps> = ({
                 setBgmEnabled(true);
                 setBgmAudioUrl('/api/sfx/soft_pad.wav');
               }}
+            />
+
+            <PolishPanel
+              polish={polish}
+              onChange={setPolish}
+              words={captionChunks.flatMap((chunk) => chunk.words)}
+              struck={strikeRanges.map((range) => range.key)}
+              onStruck={(keys) => {
+                const wanted = new Set(keys);
+                const words = captionChunks.flatMap((chunk) => chunk.words);
+                setStrikeRanges(words.filter((word) => wanted.has(`${word.start.toFixed(2)}|${word.text}`)).map((word) => ({
+                  start: word.start,
+                  end: word.end,
+                  key: `${word.start.toFixed(2)}|${word.text}`,
+                })));
+              }}
+              onAskKeywords={askKeywords}
+              onAddBroll={addBrollFile}
+              onMatchBroll={matchBroll}
+              onCover={saveCover}
+              coverTitle={coverTitle}
+              onCoverTitle={setCoverTitle}
+              brollNote={brollNote}
             />
 
             {/* Background Style when bars are active */}
@@ -5066,7 +5275,13 @@ export const ClipStudioSection: React.FC<ClipStudioSectionProps> = ({
                 className="real-frame-bg-layer"
                 style={{
                   backgroundColor: '#000000',
-                  transform: burnedCaptionMode === 'zoom' ? `scale(${100 / Math.max(45, burnedCaptionYPercent)})` : undefined,
+                  transform: (() => {
+                    const burnedScale = burnedCaptionMode === 'zoom' ? (100 / Math.max(45, burnedCaptionYPercent)) : 1;
+                    const local = Math.max(0, currentTime - clipStart);
+                    const punching = punchSpans.some((span) => local >= span.start && local <= span.end);
+                    const scale = burnedScale * (punching ? zoomScale(polish.zoomIntensity) : 1);
+                    return scale !== 1 ? `scale(${scale})` : undefined;
+                  })(),
                   transformOrigin: 'top center',
                 }}
               >
@@ -5381,6 +5596,31 @@ export const ClipStudioSection: React.FC<ClipStudioSectionProps> = ({
                   );
                 })()}
 
+                {polish.progressBar && (
+                  <div
+                    style={{
+                      position: 'absolute',
+                      left: 0,
+                      height: Math.max(3, (polish.progressThickness * phoneWidth) / 1080),
+                      width: `${(() => {
+                        const local = Math.max(0, Math.min(clipDuration, currentTime - clipStart));
+                        const total = keptSpans.reduce((sum, span) => sum + (span.end - span.start), 0);
+                        return Math.max(0, Math.min(100, (compactTime(local, keptSpans) / Math.max(0.2, total)) * 100));
+                      })()}%`,
+                      background: polish.progressColor,
+                      zIndex: 42,
+                      pointerEvents: 'none',
+                      top: polish.progressPosition === 'top' ? 0 : 'auto',
+                      bottom: polish.progressPosition === 'bottom' ? 0 : 'auto',
+                    }}
+                  />
+                )}
+                {polish.brollEnabled && brollOverlays.filter((item) => {
+                  const local = currentTime - clipStart;
+                  return item.url && local >= item.start && local <= item.end;
+                }).slice(0, 1).map((item, index) => (
+                  <img key={index} src={item.url} alt="" style={{ position: 'absolute', top: '10%', left: '14%', width: '72%', zIndex: 18, borderRadius: 8, pointerEvents: 'none' }} />
+                ))}
                 {/* Subtitle Overlay with Real-time Up/Down Position & Scaled Font */}
                 {captionStyle !== 'none' && (
                   <div
@@ -5444,6 +5684,15 @@ export const ClipStudioSection: React.FC<ClipStudioSectionProps> = ({
                     >
                       {activeCaption ? (
                         activeCaption.chunk.words.map((w, idx) => {
+                          const lineWords = activeCaption.chunk.words.map((word) => word.text);
+                          const keywordIndex = (polish.keywordHighlight || polish.emojiCaptions)
+                            ? pickKeywordIndex(lineWords, polish.highlightWords)
+                            : -1;
+                          const isKeyword = polish.keywordHighlight && idx === keywordIndex;
+                          const wordEmoji = polish.emojiCaptions && idx === keywordIndex ? emojiFor(w.text, polish.emojiOverrides) : '';
+                          const wordMid = ((w.start + w.end) / 2) - clipStart;
+                          const hidden = removalRanges.some((range) => wordMid >= range.start && wordMid <= range.end);
+                          if (hidden) return null;
                           const isActive = idx === activeCaption.activeWordIndex;
                           const currentStyle = CAPTION_STYLE_CONFIG[captionStyle] || CAPTION_STYLE_CONFIG.viral_pop;
                           const color = isActive ? currentStyle.highlight : '#ffffff';
@@ -5459,27 +5708,33 @@ export const ClipStudioSection: React.FC<ClipStudioSectionProps> = ({
                             <React.Fragment key={idx}>
                               {idx > 0 && ' '}
                               <span
-                                style={customLook ? captionWordStyle({
-                                  animation: captionAnimation,
-                                  effect: captionEffect,
-                                  active: isActive,
-                                  index: idx,
-                                  activeIndex: activeCaption.activeWordIndex,
-                                  textColor: captionTextColor,
-                                  activeColor: captionActiveColor,
-                                  single: captionSingleColor,
-                                  highlight: currentStyle.highlight,
-                                }) : {
-                                  color,
-                                  transform: isActive ? 'scale(1.08)' : 'scale(1)',
-                                  display: 'inline-block',
-                                  transition: 'transform 0.08s ease, color 0.08s ease',
-                                  textShadow: isActive
-                                    ? `0 0 3px #000, 0 1px 4px rgba(0,0,0,0.95), 0 0 8px ${currentStyle.highlight}88`
-                                    : '0 0 2px #000, 0 1px 3px rgba(0,0,0,0.95), 0 0 5px rgba(0,0,0,0.8)',
+                                style={{
+                                  ...(customLook ? captionWordStyle({
+                                    animation: captionAnimation,
+                                    effect: captionEffect,
+                                    active: isActive,
+                                    index: idx,
+                                    activeIndex: activeCaption.activeWordIndex,
+                                    textColor: captionTextColor,
+                                    activeColor: captionActiveColor,
+                                    single: captionSingleColor,
+                                    highlight: currentStyle.highlight,
+                                  }) : {
+                                    color,
+                                    transform: isActive ? 'scale(1.08)' : 'scale(1)',
+                                    display: 'inline-block',
+                                    transition: 'transform 0.08s ease, color 0.08s ease',
+                                    textShadow: isActive
+                                      ? `0 0 3px #000, 0 1px 4px rgba(0,0,0,0.95), 0 0 8px ${currentStyle.highlight}88`
+                                      : '0 0 2px #000, 0 1px 3px rgba(0,0,0,0.95), 0 0 5px rgba(0,0,0,0.8)',
+                                  }),
+                                  ...(isKeyword ? {
+                                    color: polish.keywordColor,
+                                    transform: `scale(${polish.keywordScale / 100})`,
+                                  } : {}),
                                 }}
                               >
-                                {applyLetterCase(shown, textCase)}
+                                {applyLetterCase(shown, textCase)}{wordEmoji ? ` ${wordEmoji}` : ''}
                               </span>
                             </React.Fragment>
                           );

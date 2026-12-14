@@ -26,13 +26,182 @@ from backend.services.caption_parser import words_for_range
 from backend.utils.text import is_twitch_url, extract_twitch_info, get_twitch_canonical_url, canonical_video_url, extract_video_id
 
 def _caption_ass_kwargs(settings) -> Dict[str, Any]:
-    return {
+    kwargs = {
         "caption_animation": getattr(settings, "caption_animation", None) or "pop",
         "caption_effect": getattr(settings, "caption_effect", None) or "classic",
         "caption_text_color": getattr(settings, "caption_text_color", None) or None,
         "caption_active_color": getattr(settings, "caption_active_color", None) or None,
         "caption_single_color": bool(getattr(settings, "caption_single_color", False)),
     }
+    if bool(getattr(settings, "keyword_highlight", False)):
+        kwargs["keyword_highlight"] = True
+        kwargs["keyword_color"] = getattr(settings, "keyword_color", None) or "#FF2E2E"
+        kwargs["keyword_scale"] = int(getattr(settings, "keyword_scale", None) or 124)
+        words = getattr(settings, "highlight_words", None) or None
+        if words:
+            kwargs["highlight_words"] = list(words)
+    return kwargs
+
+
+def _shifted_strikes(clips: List[Dict[str, Any]]) -> List[Dict[str, float]]:
+    """Strike ranges from each clip, moved onto a compilation timeline."""
+    out: List[Dict[str, float]] = []
+    cursor = 0.0
+    for seg in clips or []:
+        start_t = float(seg.get("start_time", 0.0))
+        end_t = float(seg.get("end_time", start_t + 30.0))
+        for raw in seg.get("cut_ranges") or []:
+            if not isinstance(raw, dict):
+                continue
+            try:
+                a = float(raw.get("start", 0.0))
+                b = float(raw.get("end", 0.0))
+            except (TypeError, ValueError):
+                continue
+            if b - a >= 0.05:
+                out.append({"start": round(cursor + a, 3), "end": round(cursor + b, 3)})
+        cursor += max(0.1, end_t - start_t)
+    return out
+
+
+async def _prepare_polish_timeline(
+    src: str,
+    words: List[Dict[str, Any]],
+    settings,
+    duration: float,
+    file_origin: float,
+    work_tag: str,
+    struck: Optional[List[Dict[str, Any]]] = None,
+) -> Dict[str, Any]:
+    """Cuts and dubbing. Returns the original file when both are off."""
+    silence = bool(getattr(settings, "remove_silence", False))
+    fillers = bool(getattr(settings, "remove_fillers", False))
+    dubbing = bool(getattr(settings, "dub_enabled", False))
+    strikes = []
+    for item in struck or []:
+        if not isinstance(item, dict):
+            continue
+        try:
+            strikes.append({
+                "start": float(item.get("start", 0.0)) - float(file_origin or 0.0),
+                "end": float(item.get("end", 0.0)) - float(file_origin or 0.0),
+            })
+        except (TypeError, ValueError):
+            continue
+    if not silence and not fillers and not strikes and not dubbing:
+        return {
+            "path": src,
+            "words": words,
+            "duration": duration,
+            "file_origin": file_origin,
+            "dub_path": None,
+            "dub_mode": "off",
+            "warning": "",
+        }
+    from backend.video.polish_render import apply_cuts, build_dub
+
+    path, new_words, new_dur, origin = src, words, duration, file_origin
+    warning = ""
+    if silence or fillers or strikes:
+        dst = str(TEMP_DIR / f"{work_tag}_cut.mp4")
+        cut = await asyncio.to_thread(
+            apply_cuts,
+            src,
+            dst,
+            words,
+            duration,
+            file_origin=file_origin,
+            remove_silence=silence,
+            remove_fillers=fillers,
+            struck=strikes,
+        )
+        path = cut["path"]
+        new_words = cut["words"]
+        new_dur = cut["duration"]
+        origin = cut["file_origin"]
+    dub_path = None
+    dub_mode = "off"
+    if dubbing:
+        work = TEMP_DIR / f"{work_tag}_dub"
+        work.mkdir(parents=True, exist_ok=True)
+        dub = await build_dub(
+            new_words,
+            getattr(settings, "dub_language", None) or "en",
+            getattr(settings, "gemini_api_key", "") or "",
+            work,
+            new_dur,
+        )
+        warning = dub.get("warning") or ""
+        if dub.get("path"):
+            dub_path = dub["path"]
+            new_words = dub.get("words") or new_words
+            dub_mode = (getattr(settings, "dub_mix", None) or "duck").strip().lower()
+            if dub_mode not in ("duck", "replace"):
+                dub_mode = "duck"
+    return {
+        "path": path,
+        "words": new_words,
+        "duration": new_dur,
+        "file_origin": origin,
+        "dub_path": dub_path,
+        "dub_mode": dub_mode,
+        "warning": warning,
+    }
+
+
+async def _polish_render_kwargs(settings, words: List[Dict[str, Any]], duration: float, work_tag: str) -> Dict[str, Any]:
+    """Extra render_clip arguments. Empty when every visual/audio polish switch is off."""
+    kwargs: Dict[str, Any] = {}
+    if bool(getattr(settings, "zoom_punch", False)) and words:
+        from backend.video.polish import punch_windows
+        punches = punch_windows(
+            words,
+            duration,
+            preferred=getattr(settings, "highlight_words", None) or None,
+        )
+        if punches:
+            kwargs["zoom_punches"] = punches
+            kwargs["zoom_intensity"] = float(getattr(settings, "zoom_intensity", None) or 2)
+    if bool(getattr(settings, "progress_bar", False)):
+        kwargs["progress_bar"] = {
+            "position": getattr(settings, "progress_position", None) or "bottom",
+            "color": getattr(settings, "progress_color", None) or "#FFE600",
+            "thickness": float(getattr(settings, "progress_thickness", None) or 10),
+            "duration": max(0.2, float(duration or 0.2)),
+        }
+    if bool(getattr(settings, "voice_denoise", False)):
+        kwargs["voice_denoise"] = True
+    if bool(getattr(settings, "voice_loudnorm", False)):
+        kwargs["voice_loudnorm"] = True
+    overlays: List[Dict[str, Any]] = []
+    if bool(getattr(settings, "emoji_captions", False)) and words:
+        from backend.video.polish_render import emoji_overlays
+        work = TEMP_DIR / f"{work_tag}_emoji"
+        work.mkdir(parents=True, exist_ok=True)
+        overlays.extend(emoji_overlays(
+            words,
+            work,
+            overrides=getattr(settings, "emoji_overrides", None) or None,
+            preferred=getattr(settings, "highlight_words", None) or None,
+        ))
+    if bool(getattr(settings, "broll_enabled", False)) and words:
+        from backend.video.polish_render import plan_broll_files
+        work = TEMP_DIR / f"{work_tag}_broll"
+        work.mkdir(parents=True, exist_ok=True)
+        try:
+            overlays.extend(await plan_broll_files(
+                words,
+                work,
+                source=getattr(settings, "broll_source", None) or "uploads",
+                assets=getattr(settings, "broll_assets", None) or [],
+                api_key=getattr(settings, "gemini_api_key", "") or "",
+                pexels_key=getattr(settings, "pexels_key", "") or "",
+            ))
+        except Exception as exc:
+            logger.info("B-roll skipped: %s", exc)
+    if overlays:
+        kwargs["image_overlays"] = overlays
+    return kwargs
 
 
 def _resolve_sfx_cues(settings, duration: float) -> Optional[List[Dict[str, Any]]]:
@@ -462,10 +631,23 @@ async def render_single_batch_clip(
 
         # Check if subtitles are actively enabled (must be enabled AND not set to style 'none')
         subtitles_active = bool(getattr(settings, "subtitles_enabled", True)) and (settings.caption_style != "none")
+        needs_spoken = any((
+            getattr(settings, "remove_silence", False),
+            getattr(settings, "remove_fillers", False),
+            getattr(settings, "dub_enabled", False),
+            getattr(settings, "emoji_captions", False),
+            getattr(settings, "zoom_punch", False),
+            getattr(settings, "keyword_highlight", False),
+            getattr(settings, "broll_enabled", False),
+            bool(clip.get("cut_ranges")),
+        ))
+        words = []
+        render_origin = trim_start
+        polish_kwargs: Dict[str, Any] = {}
 
-        if subtitles_active or (display_title and settings.title_position != "none" and not skip_ass_title):
+        if subtitles_active or (display_title and settings.title_position != "none" and not skip_ass_title) or needs_spoken:
             words = []
-            if subtitles_active:
+            if subtitles_active or needs_spoken:
                 if (getattr(settings, "subtitle_source", None) or "whisper") == "captions":
                     # Word timings from the captions are relative to start_t, like Whisper's.
                     words = words_for_range(transcript or [], start_t, end_t)
@@ -487,36 +669,57 @@ async def render_single_batch_clip(
                 if trim_start or trim_end:
                     words = shift_words(words, trim_start, duration_sec)
                 words = await _maybe_translate_words(words, settings)
-            ass_filename = f"{batch_id}_clip_{idx}.ass"
-            ass_path = str(TEMP_DIR / ass_filename)
-            await asyncio.to_thread(
-                generate_ass_file,
-                words=words if subtitles_active else [],
-                style_preset=settings.caption_style if subtitles_active else "none",
-                font_name=settings.caption_font or "Outfit",
-                output_ass_path=ass_path,
-                target_aspect_ratio=settings.aspect_ratio,
-                font_size_preset=settings.font_size,
-                text_case=settings.text_case,
-                title_text=display_title if not skip_ass_title else None,
-                title_position=settings.title_position,
-                title_duration=settings.title_duration if settings.title_duration else "entire",
-                duration_seconds=duration_sec,
-                title_y_percent=settings.title_y_percent,
-                subtitle_y_percent=settings.subtitle_y_percent,
-                subtitle_position_mode=settings.subtitle_position_mode if settings.subtitle_position_mode else "bottom",
-                subtitle_center_y_percent=settings.subtitle_center_y_percent if settings.subtitle_center_y_percent is not None else 50.0,
-                skip_title=skip_ass_title,
-                title_font_size_preset=settings.title_font_size or settings.font_size or "medium",
-                streamer_preset=settings.streamer_preset or "none",
-                title_font_name=settings.title_font or settings.caption_font or "Outfit",
-                font_size_px=settings.font_size_px,
-                title_font_size_px=settings.title_font_size_px,
-                title_text_case=settings.title_text_case or settings.text_case or "uppercase",
-                title_x_percent=getattr(settings, "title_x_percent", 50.0),
-                subtitle_offset_seconds=getattr(settings, "subtitle_offset_seconds", 0.0),
-                **_caption_ass_kwargs(settings),
-            )
+                prepared = await _prepare_polish_timeline(
+                    raw_path,
+                    words,
+                    settings,
+                    duration_sec,
+                    trim_start,
+                    f"{batch_id}_clip_{idx}",
+                    struck=clip.get("cut_ranges") or [],
+                )
+                raw_path = prepared["path"]
+                words = prepared["words"]
+                duration_sec = prepared["duration"]
+                render_origin = prepared["file_origin"]
+                if prepared.get("dub_path"):
+                    polish_kwargs["dub_path"] = prepared["dub_path"]
+                    polish_kwargs["dub_mode"] = prepared["dub_mode"]
+                if prepared.get("warning"):
+                    clip_status["step_detail"] = prepared["warning"]
+            if subtitles_active or (display_title and settings.title_position != "none" and not skip_ass_title):
+                ass_filename = f"{batch_id}_clip_{idx}.ass"
+                ass_path = str(TEMP_DIR / ass_filename)
+                await asyncio.to_thread(
+                    generate_ass_file,
+                    words=words if subtitles_active else [],
+                    style_preset=settings.caption_style if subtitles_active else "none",
+                    font_name=settings.caption_font or "Outfit",
+                    output_ass_path=ass_path,
+                    target_aspect_ratio=settings.aspect_ratio,
+                    font_size_preset=settings.font_size,
+                    text_case=settings.text_case,
+                    title_text=display_title if not skip_ass_title else None,
+                    title_position=settings.title_position,
+                    title_duration=settings.title_duration if settings.title_duration else "entire",
+                    duration_seconds=duration_sec,
+                    title_y_percent=settings.title_y_percent,
+                    subtitle_y_percent=settings.subtitle_y_percent,
+                    subtitle_position_mode=settings.subtitle_position_mode if settings.subtitle_position_mode else "bottom",
+                    subtitle_center_y_percent=settings.subtitle_center_y_percent if settings.subtitle_center_y_percent is not None else 50.0,
+                    skip_title=skip_ass_title,
+                    title_font_size_preset=settings.title_font_size or settings.font_size or "medium",
+                    streamer_preset=settings.streamer_preset or "none",
+                    title_font_name=settings.title_font or settings.caption_font or "Outfit",
+                    font_size_px=settings.font_size_px,
+                    title_font_size_px=settings.title_font_size_px,
+                    title_text_case=settings.title_text_case or settings.text_case or "uppercase",
+                    title_x_percent=getattr(settings, "title_x_percent", 50.0),
+                    subtitle_offset_seconds=getattr(settings, "subtitle_offset_seconds", 0.0),
+                    **_caption_ass_kwargs(settings),
+                )
+
+        polish_kwargs.update(await _polish_render_kwargs(settings, words, duration_sec, f"{batch_id}_clip_{idx}"))
 
         # 3. Render Final Vertical MP4
         if is_batch_cancelled(batch_id):
@@ -587,9 +790,10 @@ async def render_single_batch_clip(
             burned_caption_width_percent=float(getattr(settings, "burned_caption_width_percent", 100.0) or 100.0),
             progress_callback=_on_single_clip_progress,
             **_layout_render_kwargs(settings, duration_sec),
+            **polish_kwargs,
             on_process_spawned=lambda p: register_batch_process(batch_id, p),
-            source_offset=trim_start,
-            source_duration=duration_sec if (trim_start or trim_end) else None,
+            source_offset=render_origin,
+            source_duration=duration_sec if (render_origin or trim_end) else None,
         )
         unregister_batch_process(batch_id)
 
@@ -864,6 +1068,25 @@ async def render_merged_batch_clips(
 
         total_duration_sec = max(1.0, total_duration_sec)
         merged_words = await _maybe_translate_words(merged_words, settings)
+        polish_kwargs: Dict[str, Any] = {}
+        prepared = await _prepare_polish_timeline(
+            raw_merged_path,
+            merged_words,
+            settings,
+            total_duration_sec,
+            0.0,
+            f"{batch_id}_merged",
+            struck=_shifted_strikes(clips),
+        )
+        raw_merged_path = prepared["path"]
+        merged_words = prepared["words"]
+        total_duration_sec = prepared["duration"]
+        if prepared.get("dub_path"):
+            polish_kwargs["dub_path"] = prepared["dub_path"]
+            polish_kwargs["dub_mode"] = prepared["dub_mode"]
+        if prepared.get("warning"):
+            clip_status["step_detail"] = prepared["warning"]
+        polish_kwargs.update(await _polish_render_kwargs(settings, merged_words, total_duration_sec, f"{batch_id}_merged"))
 
         display_title = clip_status.get("title") or clip_status.get("base_title") or "Highlight Video"
         skip_ass_title = False
@@ -989,6 +1212,7 @@ async def render_merged_batch_clips(
             burned_caption_width_percent=float(getattr(settings, "burned_caption_width_percent", 100.0) or 100.0),
             progress_callback=_on_compilation_progress,
             **_layout_render_kwargs(settings, total_duration_sec),
+            **polish_kwargs,
             on_process_spawned=lambda p: register_batch_process(batch_id, p)
         )
         unregister_batch_process(batch_id)

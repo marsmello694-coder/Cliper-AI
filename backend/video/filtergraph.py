@@ -1,6 +1,6 @@
 import os
 from pathlib import Path
-from typing import Any, Dict, Optional, Tuple
+from typing import Any, Dict, Optional, Sequence, Tuple
 
 from backend.video_engine import FONTS_DIR, get_ffmpeg_safe_font_path
 from backend.video.face_track import cx_expression
@@ -33,6 +33,9 @@ def build_ffmpeg_filtergraph(
     facecam_portion: Optional[float] = None,
     facecam_box: Optional[Dict[str, Any]] = None,
     facecam_corner: str = "top_right",
+    zoom_punches: Optional[Sequence[Any]] = None,
+    zoom_intensity: float = 2,
+    progress_bar: Optional[Dict[str, Any]] = None,
 ) -> Tuple[str, str]:
     """
     Constructs the FFmpeg -filter_complex chain with proper aspect ratio center-cropping.
@@ -418,6 +421,13 @@ def build_ffmpeg_filtergraph(
         width_percent=burned_caption_width_percent,
     )
 
+    # Optional zoom punch-ins sit on the picture, under the app's own captions.
+    if zoom_punches:
+        from backend.video.canvas import play_res
+        from backend.video.polish import append_zoom
+        canvas_w, canvas_h = play_res(aspect_ratio)
+        current_v = append_zoom(filters, current_v, canvas_w, canvas_h, zoom_punches, zoom_intensity)
+
     # 2. Subtitles & Title Burning via libass (.ass)
     # (If ass_subtitles_path is provided, it contains BOTH the title and subtitles rendered with exact matching fonts)
     if ass_subtitles_path and os.path.exists(ass_subtitles_path):
@@ -458,6 +468,22 @@ def build_ffmpeg_filtergraph(
         )
         filters.append(title_filter)
         current_v = "[v_with_title]"
+
+    # Optional progress bar, drawn after captions so it stays on the edge.
+    if progress_bar:
+        from backend.video.canvas import play_res
+        from backend.video.polish import append_progress_bar
+        canvas_w, canvas_h = play_res(aspect_ratio)
+        current_v = append_progress_bar(
+            filters,
+            current_v,
+            canvas_w,
+            canvas_h,
+            position=str(progress_bar.get("position") or "bottom"),
+            color=str(progress_bar.get("color") or "#FFE600"),
+            thickness=float(progress_bar.get("thickness") or 10),
+            duration=float(progress_bar.get("duration") or 1.0),
+        )
 
     # Square pixels. Without this, scale keeps the source display aspect
     # (often 16:9) on a 1080x1920 frame and players paint the clip as a thin

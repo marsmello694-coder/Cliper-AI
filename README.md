@@ -32,7 +32,7 @@ chmod +x start.sh
 Skrip itu akan:
 
 1. Menolak Node yang terlalu lama, Python 3.13+, atau FFmpeg yang tidak ada, dengan pesan yang jelas.
-2. Membuat virtualenv `venv/` dan memasang `requirements.txt` (sekali; berikutnya dilewati).
+2. Membuat virtualenv `venv/` dan memasang `requirements.txt`. Jika berkas itu berubah, pemasangan dijalankan lagi.
 3. Menjalankan `npm install` jika `node_modules` belum ada.
 4. Menyalakan UI dan API. Jika port **27888** atau **27889** sudah dipakai, port kosong berikutnya dipilih dan **kedua server memakai port yang sama**. Tidak ada proses lain yang dimatikan. Buka URL yang tercetak di terminal.
 
